@@ -20,6 +20,7 @@ export default function RetroWindow({
   title,
   icon,
   width = 300,
+  active = true,
   onClose,
   children,
 }: {
@@ -28,6 +29,8 @@ export default function RetroWindow({
   icon?: string;
   /** in the window's own pixels, before the desktop's scale */
   width?: number;
+  /** false while another window (an error box) sits over this one: its title bar goes grey */
+  active?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -47,11 +50,12 @@ export default function RetroWindow({
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Escape closes only the window in front: one under an error box leaves it to the box
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && active && onClose();
     window.addEventListener('keydown', onKey);
-    win.current?.focus();
+    if (active) win.current?.focus();
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, active]);
 
   const clamp = (x: number, y: number) => {
     const box = win.current?.getBoundingClientRect();
@@ -69,7 +73,7 @@ export default function RetroWindow({
       <div
         ref={wrap}
         className="wd-wrap"
-        data-active=""
+        data-active={active ? '' : undefined}
         style={{ '--x': `${pos?.x ?? -9999}px`, '--y': `${pos?.y ?? 0}px`, visibility: pos ? 'visible' : 'hidden' } as CSSProperties}
       >
         <div ref={win} role="dialog" aria-label={title} tabIndex={-1} className="wd-win" style={{ '--w': `${width}px` } as CSSProperties}>
@@ -127,7 +131,7 @@ export function RetroCheck({
   return (
     <label className="wd-row" data-disabled={disabled ? '' : undefined}>
       <span className="wd-row-txt">
-        <span>{label}</span>
+        <span className="wd-row-lbl">{label}</span>
         {hint && <span className="wd-row-hint">{hint}</span>}
       </span>
       <input type="checkbox" className="wd-cb" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />

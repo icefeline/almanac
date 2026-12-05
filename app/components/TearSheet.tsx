@@ -1,5 +1,7 @@
 'use client';
 
+import { audio } from '@/lib/utils/sound';
+import { soundOn } from '@/lib/utils/settings';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { skyNow } from '@/lib/utils/sky-now';
 
@@ -219,20 +221,8 @@ function drawnDays(now: Date): Set<number> {
 
 
 /* ---- the sound of a leaf coming off a pad: grains of filtered paper noise, made on the spot (Web Audio) ---- */
-let audio: AudioContext | null = null;
 function audioCtx(): AudioContext | null {
-  try {
-    if (localStorage.getItem('slow-garden-sound') === 'off') return null;
-    if (!audio) {
-      const A = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!A) return null;
-      audio = new A();
-    }
-    if (audio.state === 'suspended') void audio.resume();
-    return audio;
-  } catch {
-    return null;
-  }
+  return soundOn() ? audio() : null;
 }
 /** One short crackle of paper fibres. `at` is in seconds from now. */
 function ripGrain(c: AudioContext, at: number, loud: number, bright: number) {

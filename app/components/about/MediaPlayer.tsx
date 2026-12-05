@@ -1,5 +1,6 @@
 'use client';
 
+import { playbackSession } from '@/lib/utils/sound';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { glyph } from './pixels';
@@ -175,6 +176,9 @@ export default function MediaPlayer({
   const play = useCallback(async () => {
     const a = audio.current;
     if (!a || !track) return;
+    // a song plays through the iPhone's silent switch like any music app's; without this the analyser route makes
+    // it an ambient sound, which the switch mutes
+    playbackSession();
     ensureGraph();
     try {
       // start the song straight from the tap: a browser only allows play() inside the gesture, and waiting on the
