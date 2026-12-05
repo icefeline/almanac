@@ -1964,7 +1964,7 @@ function drawIsland(
  * Drifts of tiny blossoms in the meadow, between the stems: dabs of colour that read as a mass of flowers rather
  * than single ones, like flowers in a painting seen from a distance. They shiver as a gust goes over.
  */
-function drawDrifts(g: CanvasRenderingContext2D, w: number, h: number, t: number, open: number, still: boolean): void {
+function drawDrifts(g: CanvasRenderingContext2D, w: number, h: number, t: number, open: number, still: boolean, presence = 1): void {
   const r = rng(91);
   const drifts = 16;
   for (let d = 0; d < drifts; d++) {
@@ -1977,6 +1977,14 @@ function drawDrifts(g: CanvasRenderingContext2D, w: number, h: number, t: number
     for (let k = 0; k < dots; k++) {
       const u = r();
       const v = r();
+      // while the meadow is still coming up, only some of each drift is there; the rest fills in as it grows
+      if (k >= dots * presence) {
+        // use up the same draws a painted dot would (size, colour, shade), so the dots that are showing keep their places
+        r();
+        r();
+        r();
+        continue;
+      }
       const x = x0 * w + (u - 0.5) * width + (still ? 0 : Math.sin(t * 2.4 + k) * wv * 1.2);
       const y = h + 2 - v * v * lift - 2;
       const s = (1.2 + r() * 1.8) * (0.6 + 0.4 * open);
@@ -1992,10 +2000,11 @@ function drawDrifts(g: CanvasRenderingContext2D, w: number, h: number, t: number
  * Petals blown along by each gust: they ride its front across the screen, rising as they go, tumbling, and smeared
  * along the way they travel, like petals caught in a long exposure.
  */
-function drawBlownPetals(g: CanvasRenderingContext2D, w: number, h: number, t: number): void {
+function drawBlownPetals(g: CanvasRenderingContext2D, w: number, h: number, t: number, presence = 1): void {
   for (const f of gustFronts(t)) {
     if (f.x < -0.2 || f.x > 1.2) continue;
-    const count = Math.round(6 + f.strength * 6);
+    // no petals to blow until there are flowers to blow them off
+    const count = Math.round((6 + f.strength * 6) * presence);
     for (let j = 0; j < count; j++) {
       const r1 = hash1(f.n * 31 + f.k * 7 + j);
       const r2 = hash1(f.n * 13 + j * 5 + f.k + 0.5);
@@ -2045,7 +2054,11 @@ export function drawGarden(
   g.lineCap = 'round';
   g.lineJoin = 'round';
 
-  drawDrifts(g, w, h, sway, open, still);
+  // the drifts and the blown petals come from the meadow, so they wait for it: the drifts fill in as it sprouts, the
+  // petals start once it has flowered
+  const meadow = still ? 1 : smooth(2, 9, grow);
+  const blown = smooth(9, 15, grow);
+  drawDrifts(g, w, h, sway, open, still, meadow);
   for (const p of plants) {
     if (p.species === 'island') {
       drawIsland(g, p, w, h, still ? 0 : sway, open, still);
@@ -2056,7 +2069,7 @@ export function drawGarden(
     const H = p.height * plantUnit(w, h) * growth;
     drawPlant(g, p, p.x * w, p.dir === 1 ? h + 2 : -2, H, sway, open, still, p.x);
   }
-  if (!still) drawBlownPetals(g, w, h, sway);
+  if (!still && blown > 0) drawBlownPetals(g, w, h, sway, blown);
 }
 
 /**
