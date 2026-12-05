@@ -25,7 +25,7 @@ slow garden is a meditative daily tarot app for self-reflection. not prediction,
 - **TypeScript**
 - **Tailwind CSS v3**
 - **@sentry/nextjs** — error tracking, EU region, PII stripped in `lib/utils/sentry-scrub.ts`
-- **@anthropic-ai/sdk** — insight generation via `claude-haiku-4-5-20251001`
+- **@anthropic-ai/sdk** — insight generation via `claude-sonnet-5-5`, falling back to `claude-haiku-4-5-20251001`
 - **astronomy-engine** — natal chart + transit calculations (Vedic sidereal, Lahiri ayanamsa)
 - **@upstash/redis + @upstash/ratelimit** — per-IP abuse guards, set far above human
   use to bound cost (see `middleware.ts`). readings themselves are unlimited — no
@@ -148,11 +148,12 @@ to filter on — see the reset snippet in `.claude/skills/onboarding-preview.md`
 | `insight-[cardId]-[date]` | `GeneratedInsight` | cached insight per card per date |
 | `slow-garden-memory` | `{ readings, memoryNotes }` | last 30 readings + 10 memoryNotes for personalisation. was `slowHourMemory` before the rename; `TarotCard.tsx` still reads the old key as a fallback so existing readers keep their notes |
 | `slow-garden-personalise` | `'false'` when opted out | whether to call Claude at all |
+| `slow-garden-reversals` | `'false'` when turned off | whether a draw can come up reversed; only future draws (`lib/utils/settings.ts`, changed from the settings window) |
 | `slow-garden-reading-days` | `string[]` | every day a reading was generated — unbounded; used only to trigger the one-time thank-you-and-ask screen at day 8 |
 | `slow-garden-use-location`, `slow-garden-here` | — | location consent + resolved place |
 | `slow-garden-webview-noticed` | `'true'` | the in-app-browser notice has been dismissed |
 | `slow-garden-desktop` | `{ wall, color }` | the wallpaper id and desktop colour the reader picked in display properties on `/about` (`app/components/about/AboutDesktop.tsx`). Cosmetic only; the privacy page's "settings" bullet covers it |
-| `slow-garden-backup-last`, `slow-garden-backup-draws` | timestamp / count | when the reader last made a backup copy and how many draws it held, for the corner note's checkpoint nudge (`app/components/SaveStatus.tsx`, `lib/utils/backup.ts`). Bookkeeping only — never included in a backup |
+| `slow-garden-backup-last`, `slow-garden-backup-draws` | timestamp / count | when the reader last made a backup copy and how many draws it held, for the settings button's checkpoint nudge (`app/components/Settings.tsx`, `lib/utils/backup.ts`). Bookkeeping only — never included in a backup |
 | `milky.dreams.v1` | `Dream[]` | the dreams milky remembers on this device (`app/dreams/lib/dreams.ts`): date, text, an optional saved reading, and a `sample` flag on the made-up ones, which are only loaded when the reader asks to see a sample sky. written after each reading by `rememberDream`, never for a dream that got the care note. read by the map. |
 | `milky.patterns.v5` | `{ key, set }` | the last pattern reading for the remembered dreams, keyed by a hash of their text so it is reused until they change. the sample dreams ship with theirs in `samplePatterns.ts` instead |
 | `milky.constellations` | `'1'` or `'0'` | whether the map draws the constellation figures over the stars |
@@ -166,11 +167,19 @@ to filter on — see the reset snippet in `.claude/skills/onboarding-preview.md`
 
 1. receives: `{ userId, birthDate, birthTime?, birthLocation?, cardId, isReversed, memoryNotes, recentCards }`
 2. calculates natal chart + active transits via `astronomy-engine`
-3. calls `claude-haiku-4-5-20251001` with a prompt combining card archetype + transit data + house theme + user's sun sign
-4. returns `ClaudeInsight`:
-   - `keyPhrase` — 3–6 word headline
-   - `insight` — 2–4 sentences (the main personalised reading)
-   - `action` — 1–2 sentences (noticing practice, not behaviour change)
+3. calls `claude-sonnet-5-5` (haiku as fallback) with the card, its themes, the reader's vedic chart and the step below
+4. picks the reading's spine before the model sees anything: `lib/data/card-sky.ts` maps every card to its
+   traditional ruler (planet, sign, or planet-in-sign decan, translated to the nine grahas), and
+   `lib/utils/vedic-signal.ts` leads with the live gochara, drishti, sade sati or return that touches that ruler
+   or sign. the writer gets the exact facts (graha, sign, nakshatra, house from the moon) plus a ready-made line
+   saying why it speaks to the card
+5. returns `ClaudeInsight`:
+   - `keyPhrase` — 3–5 word headline
+   - `insight` — up to ~90 words: names the transit exactly, says why it belongs with the card, then one
+     ordinary situation where it could show up
+   - `forToday` — one small thing to do, woven around one real work of culture (music, a painting, a myth),
+     shown as "> for today". replaced `action` ("try this"); older cached readings still show theirs
+   - `carry` — a 2–6 word phrase set under `forToday`
    - `memoryNote` — private pattern note stored for future personalisation
 
 ### dream patterns (`/api/dreams/patterns`)
@@ -197,8 +206,10 @@ these apply to AI prompts, UI copy, and any new card meanings:
 - never say "you will", "you should", "you need to" — only "you might notice", "there may be"
 - the card doesn't predict — it reflects something already present
 - avoid self-help clichés: "lean into", "embrace", "step into your power"
-- the `action` field is a noticing practice — "notice when...", "pay attention to..." — not a to-do
-- keep `insight` under 60 words; it will eventually be read aloud
+- `forToday` is a small playful experiment around one real work of culture, not a to-do or wellness advice
+- keep `insight` around 90 words at most; it will eventually be read aloud
+- `insight` is written like a literary novelist, not a horoscope: it starts from a thing, a room or an hour, keeps the sky inside the sentence, and lets a long sentence land on a small exact detail. the opening rotates (object, moment, duration, planet, card) so readings don't share one shape
+- a planet that led recent readings steps back (`recentLeads`, kept in localStorage as `sg-recent-leads`), so a slow transit like saturn in pisces doesn't open every reading for years
 
 ---
 

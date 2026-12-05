@@ -36,6 +36,13 @@ export interface GeneratedInsight {
   keyPhrase: string;
   insight: string;
   action: string;
+  /**
+   * "for today": one small thing to do, built around a real work of culture (a piece of
+   * music, a painting, a myth). Replaced action on AI readings; older ones have action instead.
+   */
+  forToday?: string;
+  /** A short phrase to turn over today, set under forToday. */
+  carry?: string;
   transitInfo: string;
   transitExplanation: {
     transitingPlanet: string;

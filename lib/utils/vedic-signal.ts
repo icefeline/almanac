@@ -21,6 +21,8 @@
  */
 
 import type { UserChart } from '../types/astrology';
+import type { CardSky } from '../data/card-sky';
+import { NAKSHATRA_NAMES } from './astrology-calculator';
 import {
   GRAHAS, type Graha, dashaAt, gochara, sadeSatiPhase, hasDrishti,
   dignityOf, isCombust, houseFrom, signOf, navamsaSign, nodePositions,
@@ -40,9 +42,13 @@ export interface VedicSignal {
   /** House counted from the lagna, when a birth time made one available. */
   houseFromLagna?: number;
   favourable: boolean;
-  /** Plain-language line handed to the writer. No jargon survives past here. */
+  /** What it means in a life, in plain words. */
   description: string;
+  /** The astrology itself, named exactly: graha, sign, nakshatra, house. */
+  facts: string;
   strength: number;
+  /** Why this signal speaks to the drawn card, when it does. */
+  cardLink?: string;
 }
 
 export interface VedicContext {
@@ -50,37 +56,47 @@ export interface VedicContext {
   signals: VedicSignal[];
   lead: VedicSignal | null;
   sadeSati: string | null;
+  /** Why the lead speaks to the drawn card; null when nothing live touches it. */
+  cardLink: string | null;
+  /** When the dasha lords themselves are the card's rulers. */
+  chapterLink: string | null;
   /** Dignity of the leading actor in the rashi and the navamsa. */
   leadDignity: { rashi: string; navamsa: string; combust: boolean; retrograde: boolean } | null;
 }
 
 /** What each graha is, in the app's register — no practitioner vocabulary. */
 export const GRAHA_NATURE: Record<Graha, string> = {
-  sun: 'the part of you that wants to be met on its own terms',
-  moon: 'the part that feels first and explains itself later',
-  mercury: 'the part that needs to name a thing before it can put it down',
-  venus: 'the part that reaches for beauty, ease, and being wanted',
-  mars: 'the part that pushes, and knows what it is willing to fight for',
-  jupiter: 'the part that widens, believes, and looks for the meaning in it',
-  saturn: 'the part that keeps time, holds the line, and asks what is actually real',
-  rahu: 'the hunger that pulls forward into unfamiliar ground',
-  ketu: 'the part already letting go, and quietly bored of what used to work',
+  sun: 'authority, visibility and being met on your own terms',
+  moon: 'feeling, comfort and the need to be looked after',
+  mercury: 'thinking, talking, lists and deals',
+  venus: 'pleasure, beauty, money and being wanted',
+  mars: 'drive, anger, nerve and what you will fight for',
+  jupiter: 'growth, belief, teachers and generosity',
+  saturn: 'time, duty, limits and the slow real work',
+  rahu: 'appetite, ambition and the pull toward unfamiliar ground',
+  ketu: 'detachment, letting go and boredom with what used to work',
 };
 
-/** The twelve houses from the Moon, as lived rather than as listed. */
+/**
+ * The twelve houses from the Moon, each as a spread of things it covers.
+ *
+ * A spread, not one phrase: a fixed phrase per house came back word for word in
+ * every reading ("the place of play, making things and what delights you"). The
+ * writer is told to pick one of these and show it as a thing in the reader's life.
+ */
 const HOUSE_FROM_MOON_THEME: Record<number, string> = {
-  1: 'how they are carrying themselves day to day',
-  2: 'what they are holding onto, and what it costs to keep',
-  3: 'their nerve, their voice, and the small brave things',
-  4: 'home, rest, and whether the ground feels steady',
-  5: 'play, making things, and what delights them',
-  6: 'the daily grind and what it is wearing down',
-  7: 'the people closest in, and what is being negotiated',
-  8: 'what is being turned over underneath, out of sight',
-  9: 'what they believe and how far they can see',
-  10: 'the work, and being watched while doing it',
-  11: 'the wider circle and what they are moving towards',
-  12: 'the inner room, solitude, and what is being released',
+  1: 'the body, the face in the mirror, mood on waking, how they come across, first reactions',
+  2: 'money in hand, savings, food and the kitchen table, the family they come from, what they say aloud, things kept',
+  3: 'nerve, short trips, siblings and neighbours, messages, the hands, small brave attempts',
+  4: 'home, the mother, sleep, rooms and furniture, the car, whether the ground feels steady',
+  5: 'play, children, romance, hobbies and art, study for its own sake, luck and gambles',
+  6: 'the daily routine, chores, colleagues, health niggles, small rivalries, debts and what grinds',
+  7: 'a partner, close one-to-one dealings, contracts, the person across the table, being needed',
+  8: 'secrets, shared money, other people\'s resources, sudden changes, what happens out of sight',
+  9: 'belief, teachers, long trips, the father, study with a purpose, the long view',
+  10: 'work, reputation, a boss, being seen doing the job, ambition in public',
+  11: 'friends, groups, income from work, hopes, the wider circle, what is coming in',
+  12: 'sleep and dreams, solitude, money going out, faraway places, what is being let go',
 };
 
 const DASHA_ARC: Record<Graha, string> = {
@@ -96,6 +112,9 @@ const DASHA_ARC: Record<Graha, string> = {
 };
 
 const norm360 = (d: number) => ((d % 360) + 360) % 360;
+
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
+const nakshatraOf = (lon: number) => NAKSHATRA_NAMES[Math.floor(norm360(lon) / (360 / 27)) % 27];
 
 /** Very small movement over a day means retrograde or stationary. */
 function isRetrograde(today: number, tomorrow: number): boolean {
@@ -123,7 +142,8 @@ export function buildVedicContext(
   tomorrowPositions: Record<Graha, number>,
   when: Date,
   seed: number,
-  cardAffinityPlanets: string[] = [],
+  card: CardSky | null = null,
+  recentLeads: Graha[] = [],
 ): VedicContext {
   const natal = chart.grahaPositions;
   const moon = natal.moon;
@@ -140,10 +160,11 @@ export function buildVedicContext(
       houseFromMoon: mahaHouse,
       favourable: true,
       strength: 26,
+      facts: `${dasha.maha.lord} mahadasha (${phaseWord(dasha.mahaProgress)}), ${dasha.antar.lord} antardasha (${phaseWord(dasha.antarProgress)})`,
       description:
         `${phaseWord(dasha.mahaProgress)}, ${DASHA_ARC[dasha.maha.lord]}, ` +
         `with ${GRAHA_NATURE[dasha.antar.lord]} running the current sub-chapter. ` +
-        `the chapter's theme keeps surfacing through ${HOUSE_FROM_MOON_THEME[mahaHouse]}`,
+        `the chapter's theme keeps surfacing in the house of ${HOUSE_FROM_MOON_THEME[mahaHouse]}`,
     });
   }
 
@@ -165,8 +186,12 @@ export function buildVedicContext(
         : undefined,
       favourable: p.favourable,
       strength: (slow ? 13 : 11) + (p.favourable ? 0 : 3),
+      facts:
+        `${p.graha} is transiting ${signOf(transitPositions[p.graha])} (${nakshatraOf(transitPositions[p.graha])} nakshatra), ` +
+        `the ${ORD[p.houseFromMoon]} house from their moon` +
+        (chart.birthTime ? ` and the ${ORD[houseFrom(chart.ascendantLongitude, transitPositions[p.graha])]} from their lagna` : ''),
       description:
-        `${GRAHA_NATURE[p.graha]} is sitting over ${HOUSE_FROM_MOON_THEME[p.houseFromMoon]}` +
+        `${GRAHA_NATURE[p.graha]}, in the house that covers ${HOUSE_FROM_MOON_THEME[p.houseFromMoon]} (pick one of these and show it as a thing in their life; never list them)` +
         (p.favourable ? ', and it has room to work there' : ', where it tends to chafe'),
     });
   }
@@ -185,6 +210,9 @@ export function buildVedicContext(
         houseFromMoon: houseFrom(moon, natal[target]),
         favourable: !['saturn', 'mars', 'rahu', 'ketu'].includes(actor),
         strength: special ? 12 : 7,
+        facts:
+          `${actor}, transiting ${signOf(transitPositions[actor])}, casts its ${ORD[houseFrom(transitPositions[actor], natal[target])]}-house aspect ` +
+          `onto their natal ${target} in ${signOf(natal[target])} (the ${ORD[houseFrom(moon, natal[target])]} from their moon)`,
         description:
           `${GRAHA_NATURE[actor]} has its attention on ${GRAHA_NATURE[target]}`,
       });
@@ -200,6 +228,7 @@ export function buildVedicContext(
       houseFromMoon: houseFrom(moon, transitPositions.saturn),
       favourable: false,
       strength: 24,
+      facts: `sade sati, ${sadeSati} phase: saturn transiting ${signOf(transitPositions.saturn)}, the ${ORD[houseFrom(moon, transitPositions.saturn)]} from their moon`,
       description:
         sadeSati === 'rising'
           ? 'the long saturn passage over the emotional ground has begun — things are being quietly stripped back before anything is rebuilt'
@@ -220,6 +249,7 @@ export function buildVedicContext(
       houseFromMoon: houseFrom(moon, natal[graha]),
       favourable: true,
       strength: 20,
+      facts: `${graha} return: transiting ${graha} is within 3° of their natal ${graha} in ${signOf(natal[graha])}`,
       description: `${GRAHA_NATURE[graha]} has come back to exactly where it stood at their birth — a cycle closing and restarting`,
     });
   }
@@ -229,21 +259,68 @@ export function buildVedicContext(
   // own every day, and it outscored everything else by construction — leading
   // with it would reproduce exactly the bug this module exists to fix, with the
   // dasha lord playing the part Saturn used to.
-  const affinity = new Set(cardAffinityPlanets);
+  // The card leads. A signal that touches the card's ruling graha or moves through its
+  // sign is what the reading is about; strength and the day's seed only decide between
+  // signals that are equally tied to the card, or between untied ones when nothing is.
+  const cardGrahas = new Set(card?.grahas ?? []);
+  const cardSigns = new Set(card?.signs ?? []);
+  const linkOf = (s: VedicSignal): { link: string; bonus: number } => {
+    if (!card) return { link: '', bonus: 0 };
+    const reasons: string[] = [];
+    let bonus = 0;
+    const actorSign = signOf(transitPositions[s.actor]);
+    if (cardGrahas.has(s.actor)) {
+      bonus += 22;
+      // a sign card's label already says "ruled by X"; don't say it twice
+      reasons.push(card.label.includes('ruled by') ? `this card is ${card.label}` : `this card is ${card.label}, and ${s.actor} is its ruler`);
+    } else if (s.target && cardGrahas.has(s.target)) {
+      bonus += 16;
+      reasons.push(`this card is ${card.label}; ${s.actor} is acting on their natal ${s.target}, the card's ruler`);
+    }
+    if (cardSigns.has(actorSign)) {
+      bonus += 14;
+      reasons.push(`${s.actor} is moving through ${actorSign}, this card's own sign`);
+    }
+    if (s.target && cardSigns.has(signOf(natal[s.target]))) {
+      bonus += 6;
+      reasons.push(`their natal ${s.target} sits in ${signOf(natal[s.target])}, this card's own sign`);
+    }
+    return { link: reasons.join('; '), bonus };
+  };
+
   const scored = signals
     .filter(s => s.kind !== 'dasha')
     .map((s, i) => {
-      let score = s.strength;
-      if (affinity.has(s.actor)) score += 10;
+      const { link, bonus } = linkOf(s);
+      if (link) s.cardLink = link;
+      let score = s.strength + bonus;
       // A graha that also rules the current chapter is more meaningful today.
       if (dasha && (s.actor === dasha.maha.lord || s.actor === dasha.antar.lord)) score += 5;
-      // Deterministic jitter, wide enough that comparable signals genuinely
-      // trade places across a week: same person, same day, same card always
-      // lands the same way, but an ordinary week walks around the chart.
-      score += Math.abs(Math.sin(seed * 997 + i * 31)) * 16;
+      // Deterministic jitter: an ordinary week still walks around the chart, but it
+      // is narrow once the card has a real link, so the link is never shuffled away.
+      score += Math.abs(Math.sin(seed * 997 + i * 31)) * (link ? 6 : 16);
       return { s, score };
     })
     .sort((a, b) => b.score - a.score);
+
+  // A planet that led recent readings steps back, so the same slow transit (saturn
+  // sits in one sign for years) doesn't open every reading. It only gives way to
+  // another factor that also touches the card, never to an unrelated one: losing the
+  // card link is worse than repeating a planet. Led once lately, it gives way to a
+  // close runner-up; led twice or more, to any other link.
+  const top = scored[0];
+  if (top) {
+    const times = recentLeads.filter(g => g === top.s.actor).length;
+    if (times) {
+      const alt = scored.find(x =>
+        x.s.actor !== top.s.actor && !recentLeads.includes(x.s.actor) && (!!x.s.cardLink || !top.s.cardLink),
+      );
+      if (alt && (times >= 2 || top.score - alt.score < 14)) {
+        scored.splice(scored.indexOf(alt), 1);
+        scored.unshift(alt);
+      }
+    }
+  }
 
   const lead = scored[0]?.s ?? null;
 
@@ -256,8 +333,15 @@ export function buildVedicContext(
       }
     : null;
 
+  const chapterLords = dasha ? [dasha.maha.lord, dasha.antar.lord].filter(g => cardGrahas.has(g)) : [];
+  const chapterLink = card && dasha && chapterLords.length
+    ? `the card's ruler ${chapterLords.join(' and ')} is also running their current ${chapterLords.includes(dasha.maha.lord) ? 'mahadasha' : 'antardasha'}`
+    : null;
+
   return {
     dasha,
+    cardLink: lead?.cardLink ?? null,
+    chapterLink,
     // Ranked, minus the dasha — callers wanting the chapter read `dasha`.
     signals: scored.map(x => x.s),
     lead,
@@ -266,39 +350,40 @@ export function buildVedicContext(
   };
 }
 
-/** The block of context handed to the writer. Plain language only. */
-export function describeVedicContext(ctx: VedicContext, chart: UserChart): string {
+/**
+ * The block of context handed to the writer.
+ *
+ * Exact first (graha, sign, nakshatra, house), then what it means in a life, so the
+ * reading can name the real sky and still say it plainly. The card's link to the
+ * sky is stated outright: it is the spine of the reading.
+ */
+export function describeVedicContext(ctx: VedicContext, chart: UserChart, cardName: string, card: CardSky | null): string {
   const lines: string[] = [];
 
-  if (ctx.dasha) {
-    lines.push(
-      `Chapter (${phaseWord(ctx.dasha.mahaProgress)}): ${DASHA_ARC[ctx.dasha.maha.lord]}.`,
-    );
-    lines.push(
-      `Sub-chapter (${phaseWord(ctx.dasha.antarProgress)}): ${GRAHA_NATURE[ctx.dasha.antar.lord]}.`,
-    );
-  }
+  if (card) lines.push(`${cardName} belongs to ${card.label} in the traditional tarot correspondences.`);
 
   if (ctx.lead) {
-    lines.push(`Today's strongest thread: ${ctx.lead.description}.`);
+    lines.push(`\nToday's lead factor (the one to write about):\n- exactly: ${ctx.lead.facts}\n- in a life: ${ctx.lead.description}`);
+    if (ctx.cardLink) lines.push(`- why it speaks to the card: ${ctx.cardLink}`);
+    else lines.push(`- nothing live touches this card's ruler or sign directly today; connect the card to this factor through meaning instead, and say so honestly`);
     if (ctx.leadDignity) {
       const d = ctx.leadDignity;
-      if (d.rashi === 'exalted') lines.push('That part of them is unusually well placed right now — it has more room than usual.');
-      if (d.rashi === 'debilitated') lines.push('That part of them is working uphill right now — it is not at its strongest.');
-      if (d.rashi === 'own sign') lines.push('That part of them is on home ground right now — steady, sure of itself.');
-      if (d.combust) lines.push('It is also hard to see clearly at the moment, sitting too close to the glare of the self.');
-      if (d.retrograde) lines.push('It is moving backwards — revisiting rather than advancing.');
+      if (d.rashi !== 'neutral') lines.push(`- ${ctx.lead.actor} is ${d.rashi === 'own sign' ? 'in its own sign' : d.rashi} there`);
+      if (d.combust) lines.push(`- ${ctx.lead.actor} is combust (too close to the sun to be seen clearly)`);
+      if (d.retrograde) lines.push(`- ${ctx.lead.actor} is retrograde (revisiting rather than advancing)`);
     }
   }
 
-  const supporting = ctx.signals.slice(1, 4).map(s => `- ${s.description}`);
-  if (supporting.length) {
-    lines.push(`Also live, quieter:\n${supporting.join('\n')}`);
+  if (ctx.dasha) {
+    lines.push(
+      `\nThe chapter they are living in:\n- exactly: ${ctx.dasha.maha.lord} mahadasha (${phaseWord(ctx.dasha.mahaProgress)}), ${ctx.dasha.antar.lord} antardasha (${phaseWord(ctx.dasha.antarProgress)})` +
+        `\n- in a life: ${DASHA_ARC[ctx.dasha.maha.lord]}, with ${GRAHA_NATURE[ctx.dasha.antar.lord]} in the foreground of it lately`,
+    );
+    if (ctx.chapterLink) lines.push(`- ${ctx.chapterLink}`);
   }
 
-  if (chart.birthTime && ctx.lead?.houseFromLagna) {
-    lines.push(`From the lagna this is landing in house ${ctx.lead.houseFromLagna}.`);
-  }
+  const supporting = ctx.signals.slice(1, 3).map(s => `- ${s.facts}${s.cardLink ? ` (also touches the card: ${s.cardLink})` : ''}`);
+  if (supporting.length) lines.push(`\nAlso live, use only if it sharpens the point:\n${supporting.join('\n')}`);
 
   return lines.join('\n');
 }

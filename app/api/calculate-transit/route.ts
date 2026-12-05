@@ -4,7 +4,9 @@ import {
   calculateNatalChart, calculateActiveTransits, getDominantTransit, grahaPositionsAt, getRetrogradePlanets,
 } from '@/lib/utils/astrology-calculator';
 import { buildVedicContext, describeVedicContext } from '@/lib/utils/vedic-signal';
-import { cardPlanetAffinity } from '@/lib/data/insight-structure-templates';
+import { cardSky } from '@/lib/data/card-sky';
+import { readingProblems, OBVIOUS_WORKS_PROMPT, STOCK_IMAGES_PROMPT } from '@/lib/utils/reading-check';
+import type { Graha } from '@/lib/utils/jyotish';
 import { getCardArchetype, cardArchetypes } from '@/lib/data/card-archetypes';
 import { sanitizeText, isValidDate, isValidTime } from '@/lib/utils/validate';
 import { skyFor } from '@/lib/utils/sky';
@@ -12,20 +14,6 @@ import { zoneForCoordinates } from '@/lib/utils/birth-instant';
 
 
 import { humaniseFields } from '@/lib/utils/humanise';
-const HOUSE_THEMES: Record<number, string> = {
-  1: 'identity and how you show up',
-  2: 'self-worth and resources',
-  3: 'voice, communication, and learning',
-  4: 'home, roots, and foundation',
-  5: 'creativity, play, and joy',
-  6: 'work, health, and daily life',
-  7: 'relationships and partnerships',
-  8: 'transformation, intimacy, and shared power',
-  9: 'beliefs, meaning, and expansion',
-  10: 'career, legacy, and public life',
-  11: 'community, future, and belonging',
-  12: 'inner world, patterns, and solitude',
-};
 
 /**
  * The sky where the reader is.
@@ -54,7 +42,8 @@ function readerSky(at: Date, here: unknown) {
 interface ClaudeInsight {
   keyPhrase: string;
   insight: string;
-  action: string;
+  forToday: string;
+  carry: string;
   memoryNote: string;
 }
 
@@ -64,7 +53,10 @@ interface ClaudeInsight {
  * long one. Anything after the budget is dropped.
  */
 function clipToSentences(text: string, maxWords: number): string {
-  const sentences = text.trim().match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [text];
+  // Split after sentence punctuation that is followed by a space. A split never drops
+  // text; the old match() did, silently losing everything before a full stop with no
+  // space after it ("gymnopédie no.1", "op.28"), which a named work often has.
+  const sentences = text.trim().split(/(?<=[.!?])\s+/);
   const kept: string[] = [];
   let words = 0;
   for (const sentence of sentences) {
@@ -76,40 +68,9 @@ function clipToSentences(text: string, maxWords: number): string {
   return kept.join(' ');
 }
 
-/** Roughly how far each planet travels in a day, in degrees. Enough to turn an orb into "about N days". */
-const DAILY_MOTION: Record<string, number> = {
-  moon: 13, sun: 1, mercury: 1.2, venus: 1.1, mars: 0.5,
-  jupiter: 0.15, saturn: 0.08, uranus: 0.04, neptune: 0.02, pluto: 0.015,
-};
-
-/**
- * How close the transit is to exact, in plain words. The dates on a transit are
- * a window around today, so the honest number is the orb: degrees from exact,
- * divided by how fast the planet moves. These are facts about the sky, so naming
- * them is not predicting anything in the reader's life.
- */
-function describeTiming(t: { transitingPlanet: string; orb: number; phase: string }): string {
-  const speed = DAILY_MOTION[String(t.transitingPlanet).toLowerCase()] ?? 0.5;
-  const days = t.orb / speed;
-  const past = t.phase === 'separating' || t.phase === 'integration';
-  if (t.orb < 0.3 || t.phase === 'peak') return 'at its peak right now, as strong as it gets';
-  const span =
-    days < 1 ? 'within a day'
-    : days < 14 ? `about ${Math.round(days)} day${Math.round(days) === 1 ? '' : 's'}`
-    : days < 75 ? `about ${Math.round(days / 7)} weeks`
-    : `about ${Math.max(2, Math.round(days / 30))} months`;
-  const slow = days >= 75 ? ' (a slow, long-running influence, felt in the background more than in any one day)' : '';
-  return (past ? `${span} past its peak and easing` : `${span} from its peak and building`) + slow;
-}
-
 async function generateClaudeInsight(
   cardId: string,
   isReversed: boolean,
-  transitingPlanet: string,
-  natalPlanet: string,
-  aspectType: string,
-  phase: string,
-  house: number,
   memoryNotes: string[],
   recentCards: string[],
   sunSign: string,
@@ -118,7 +79,6 @@ async function generateClaudeInsight(
   hasBirthTime: boolean,
   hasBirthLocation: boolean,
   vedicContext: string,
-  timing: string,
   retrogrades: string[],
 ): Promise<ClaudeInsight | null> {
   const cardArchetype = getCardArchetype(cardId, isReversed);
@@ -126,195 +86,110 @@ async function generateClaudeInsight(
 
   const orientation = isReversed ? 'reversed' : 'upright';
   const cardName = cardArchetypes[cardId]?.name || cardId;
-  const houseTheme = HOUSE_THEMES[house] || 'life';
   const coreThemes = cardArchetype.coreThemes.join(', ');
   const emotionalTone = cardArchetype.emotionalTone;
 
-  const aspectMeaning: Record<string, string> = {
-    square: 'tension and friction demanding action',
-    opposition: 'polarity pulling in two directions',
-    conjunction: 'energies merging and intensifying',
-    trine: 'natural flow and ease',
-    sextile: 'opportunity opening up',
-  };
-
-  const planetMeaning: Record<string, string> = {
-    saturn: 'structure, limits, and what\'s actually real',
-    jupiter: 'expansion, meaning, and opportunity',
-    uranus: 'sudden change, disruption, and authenticity',
-    neptune: 'dissolution, intuition, and what\'s unseen',
-    pluto: 'power, transformation, and what can\'t be avoided',
-    mars: 'will, action, and urgency',
-    sun: 'identity and life force',
-    moon: 'emotion and instinct',
-    mercury: 'mind and communication',
-    venus: 'love and values',
-  };
-
-  const phaseMeaning: Record<string, string> = {
-    approaching: 'building in intensity',
-    peak: 'exact and at full strength right now',
-    separating: 'easing but still integrating',
-    beginning: 'just starting to form',
-    integration: 'settling into you',
-  };
-
-  // The action follows the card's own territory, as rules and not as a list: swords are
-  // the mind, cups the feelings, wands energy and drive, pentacles the body, money and the
-  // house. The model invents the move fresh each time. A fixed pool repeats even when it
-  // is drawn at random, so the only random lever left is the medium it is built around.
+  // The exercise inside "for today" follows the card's own territory: swords are the
+  // mind, cups the feelings, wands energy and drive, pentacles the body, money and the
+  // house. The medium is drawn at random, because left alone the model reaches for the
+  // same few exercises every day.
   const ACTION_TERRITORY: Record<string, string> = {
-    swords: 'the mind: thoughts, words, doubts, reasoning, decisions. Play with thinking itself: rename it, argue with it, cut it, order it, say it in a different voice, test it on something outside your head. Paper, voice, a phone and a coin are all fair tools',
-    cups: 'feelings and the people around them: mood, closeness, memory, grief, tenderness. Make a feeling physical or shared: give something, taste something, remember something exactly, listen to something, put a feeling somewhere outside yourself',
-    wands: 'energy, drive, anger and creativity: starting, spending energy, courage. Make it kinetic or a little reckless: a dare, a mess made on purpose, something tried badly, something started and stopped on a timer',
-    pentacles: 'the body, money, food, the house and work: what you can touch and fix. Make it tactile and practical: handle, count, cook, move, clean, buy, mend, carry',
+    swords: 'the mind: thoughts, words, doubts, decisions. play with thinking itself: rename it, argue with it, cut it, put it in order, say it in another voice',
+    cups: 'feelings and the people around them: mood, closeness, memory, grief. make a feeling physical or shared: give, taste, listen, put it somewhere outside yourself',
+    wands: 'energy, drive, anger and making things. make it kinetic or a little reckless: a dare, a mess made on purpose, something tried badly, something on a timer',
+    pentacles: 'the body, money, food, the house and work. make it tactile and practical: handle, count, cook, move, clean, mend, carry',
   };
   const suitName = cardId.slice(0, cardId.indexOf('-'));
   const territory =
     ACTION_TERRITORY[suitName] ??
-    'whichever of the four territories (mind, feeling, energy, body) the reading is closest to; treat the card as a big life theme and pick the territory that fits it';
+    'whichever of the four territories (mind, feeling, energy, body) this reading is closest to';
   const pick = <T,>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
-  const ACTION_MEDIA = [
+  const actionMedium = pick([
     'a piece of paper', 'your own voice', 'an object already within reach', 'another person',
     'a timer', 'the phone in your hand', 'your hands', 'a particular place in the room or house',
-  ];
-  const actionMedium = pick(ACTION_MEDIA);
+  ]);
+  // Old and new on purpose: left alone the model reaches for famous classics.
+  const workKind = pick([
+    // modern media
+    'a song released in the last thirty years', 'an album, or one track from it', 'a film or a single scene from one',
+    'an episode of a tv series', 'an animated film or series', 'a music video', 'a video game, or one moment in it',
+    'a comic, manga or graphic novel', 'a photograph or photo series', 'a contemporary artwork or installation',
+    'a podcast episode or recorded talk', 'a building or public space',
+    // older forms
+    'a piece of music from before 1950', 'a painting', 'a poem', 'a novel or short story', 'an essay',
+    'a myth or folk tale', 'a craft or ritual practice from a named tradition', 'a dish or recipe from a named tradition',
+  ]);
+  const era = pick(['made in the last ten years', 'made since 1990', 'from the twentieth century', 'from any era']);
+  // How the paragraph opens and moves. Without this every reading came out in the
+  // order the steps are listed: planet, house, card, situation.
+  const opening = pick([
+    'open on an object in their life where this could be sitting (something on a shelf, in a bag, in a drawer, on a screen), and let the sky come in after it',
+    'open on a moment: an hour of the day, a room, a small scene where this could show up, then say what in the sky is behind it',
+    'open on how long this has been going on, or how it is turning, then bring in the card',
+    'open on the planet and where it is, plainly, then move straight into their life',
+    'open on the card and what it belongs to, then on the planet that is moving through it now',
+  ]);
+  const sentencePlan = pick([
+    'one long sentence that winds and lands on a small exact detail, then one short one',
+    'three sentences, the middle one long and the last short',
+    'two long sentences',
+    'a short sentence, a long one, a short one',
+  ]);
 
-  // Variety levers. Left alone, the model lands on the same few openings,
-  // images and sentence shapes day after day. Each reading gets one angle,
-  // one sentence plan and one pool of imagery drawn at random, so two readings
-  // of the same card do not read as the same reading.
-  const OPENING_ANGLES = [
-    'open on something small and physical they may be doing or feeling right now, then bring the card in',
-    'open by stating the card\'s pattern flatly as a plain observation, then let the transit complicate it',
-    'open on the house area as a place (a room, a doorway, a table), then show what the card and transit are doing there',
-    'open on a contradiction they are carrying without having named it',
-    'open on the pressure or opening in the transit, then say what exactly it is pressing on',
-    'open on the story they probably tell themselves about this, then on the small gap between it and what is happening',
-    'open mid-thought, as if continuing something they were already half-saying to themselves',
-  ];
-  const SENTENCE_PLANS = [
-    'three sentences, the middle one the longest',
-    'two sentences of roughly equal weight, joined by the logic and not by a conjunction',
-    'three sentences, the last one short',
-    'two sentences, the second shorter than the first',
-    'one plain sentence and then one that runs on a little',
-  ];
-  const IMAGE_POOLS = [
-    'kitchens, food and the small chores around them',
-    'weather, light and the time of day',
-    'cloth, thread, mending and clothes',
-    'water, tides, and things that float or sink',
-    'paper, handwriting and the margins of things',
-    'gardens, soil and what grows slowly',
-    'streets, trains, doorways and thresholds',
-    'rooms, furniture and the things on shelves',
-    'sound, silence and the hum of a house',
-    'no imagery at all, only plain direct statement',
-  ];
-  const openingAngle = pick(OPENING_ANGLES);
-  const sentencePlan = pick(SENTENCE_PLANS);
-  const imagePool = pick(IMAGE_POOLS);
-
-  // Build the memory context block if we have history
   let memoryContext = '';
   if (memoryNotes.length > 0 || recentCards.length > 0) {
-    memoryContext = `Background on this person. Use it to make the reading specific to them: you may say plainly that a pattern has been showing up ("that is the second cups card this week", "the same worry keeps coming back"). Do not pretend to remember conversations, do not say "as I've noticed", and never quote a note back word for word.
-
+    memoryContext = `Background on this person, to make the reading specific to them. You may say plainly that a pattern keeps showing up ("the second cups card this week"). Do not pretend to remember conversations and never quote a note back.
 ${memoryNotes.length > 0 ? `Recent patterns:\n${memoryNotes.map(n => `- ${n}`).join('\n')}` : ''}
-${recentCards.length > 0 ? `\nCards drawn recently: ${recentCards.join(', ')}` : ''}
+${recentCards.length > 0 ? `Cards drawn recently: ${recentCards.join(', ')}` : ''}
 
 `;
   }
 
-  const dataNote = !hasBirthTime && !hasBirthLocation
-    ? `Birth time and location were not provided. The house and rising sign data is estimated. Weight your insight on the card themes and sun sign, using the transit as general planetary weather rather than a precise personal placement.`
-    : !hasBirthTime
-    ? `Birth time was not provided. The house position is estimated. Weight the card themes and sun sign heavily; use the transit as supporting context.`
-    : !hasBirthLocation
-    ? `Birth location was not provided. House cusps are estimated. Use the transit planet energies but treat the house activation lightly.`
+  const dataNote = !hasBirthTime
+    ? 'No birth time was given, so there is no lagna; houses are counted from the moon only. Do not mention a rising sign.'
     : '';
 
-  const prompt = `${memoryContext}You write the personalised synthesis for a tarot app called Slow Garden. This is the "what this could mean for you" section — the part that makes the reading feel like it was written specifically for this person.
+  const prompt = `${memoryContext}You write the personal reading for a daily tarot app called slow garden. The reader has drawn a card, and their birth chart is read the Vedic way (sidereal, Lahiri). Your job is to show them where this card meets their sky today, and what that could look like in their life.
 
-Write it as a tarot reader would say it, sat across a table from this one person, having turned the card over and then looked up at them. It is spoken, direct, and in second person ("you"), the way someone talks out loud when they are looking at you and not at a page: short, specific, a little wry, never ceremonial. The person has already read what the card means on the screen, so do not tell them. Never describe the card, summarise its meaning, or say what it traditionally stands for. Use it only as the angle you are speaking from, one image or one word at most, and spend every other word on them: what this week may be like for them, today, in particular.
+THE READING HAS ONE SPINE: the link between the card and one live factor in their chart. It is given to you below, worked out already. Build the reading on it:
+1. Name the factor exactly, once, in plain words a non-astrologer can follow. Say the graha, where it is (sign or nakshatra), and which house from their moon, e.g. "saturn moving through aquarius, your tenth house from the moon". Do not use the words gochara, drishti or bhava; mahadasha and antardasha are fine with a few words of meaning.
+2. Say in one sentence why this card and this factor belong together. Use the "why it speaks to the card" line given below almost word for word. Do not work out rulerships yourself or reword which planet rules what; the line is already correct.
+3. Make it concrete: one ordinary situation where this could show up for them today or this week, at work, at home, with money, with a person, at night. Offer it as a possibility ("it may look like ...", "you might catch yourself ..."). Never invent a specific person, message or event.
+4. If the chapter (their dasha) also touches the card, you may use it to say why this lands harder right now. Otherwise leave it out.
 
-The app exists to help people see themselves more clearly, not to tell them what to do or think. Hold up a mirror at the right angle so they can find the thing themselves. Think less therapist, more the friend who says the true thing across the table, plainly, and then passes the bread.
+The test: if this reading could be pasted under a different card or a different chart, it is too vague. Rewrite it.
 
-Astrology context: Vedic sidereal zodiac (Lahiri ayanamsa), Whole Sign houses.
+Voice:
+- lowercase, British spelling, no em dashes, no questions
+- write like a literary novelist, not a horoscope. Concrete things carry it: objects, rooms, light, the hour of the day, weather, a particular thing on a table. Let a sentence run long and end on something small and exact. Keep the sky inside the sentence instead of announcing it. A quiet sense that this has been coming for a while is welcome
+- the images every reading has already used, so never these: ${STOCK_IMAGES_PROMPT}. Reach for something particular to the house and the planet in play
+- plain words all the same: no ornament for its own sake, no mystical vocabulary, nothing that sounds like a greeting card
+- the hint lines below are notes for you, not text. Never reuse their wording ("time, duty, limits and the slow real work", a house's list of themes); say it your own way, through one thing in their life
+- reflection, not prediction or advice: "may" and "might", never "will" or "should"
+- do not restate the card's meaning; they have just read it. Use it only as the link
+- none of these: journey, navigate, embrace, explore, delve, unpack, lean into, hold space, sit with, notice, invitation, resonate, shift (as an abstract noun), tapestry, profound, the part of you, something in you, a reminder that, it's not X it's Y
+- no groups of three, no trailing "-ing" clauses that comment on the sentence, no ending on reassurance
 
-Voice (these matter):
-- Entirely lowercase, no em dashes
-- British English spelling throughout: realise, recognise, colour, honour, favour, centre, behaviour, practise (verb), towards, grey, judgement. Never the American forms
-- Sound like a perceptive friend, not a practitioner
-- Be specific about the feeling, not about invented events. Name the emotional state exactly, the timing of the transit, and the part of life it is working on in plain words (home, money, friends, work). Never invent a person, a conversation, a message or an incident you have not been told about
-- No "journey", "navigate", "embrace", "explore", "tap into", "delve", "unpack", "honour your", "give yourself permission", "notice", "noticing", "landing", "sense of", "lean into", "hold space", "sit with", "sit in", "make space", "invite", "invitation", "nudge", "unfold", "land" (as a verb for ideas), "resonate", "stirring", "shift" and "shifting" used abstractly, "something in you", "a part of you", "the way you"
-- Write with a novelist's vocabulary: exact, concrete, a little unexpected. Name the texture of the moment instead of its category (a dull day is threadbare or listless, a mood is brackish or febrile, someone avoiding a thing is skirting it, a feeling that will not shift is a pall or an inertia). Use one or two uncommon words at most, ones a curious reader would still follow, and never stack adjectives. If you are about to write quietly, gently, softly, deeper, tender, space or small, find the more exact word. Do not use the same verb or noun twice in one reading. To say what they might be experiencing, use forms like "you may catch yourself", "it may show up as", "there may be" or "you might find", and vary them
-- No questions anywhere in the insight or action (the card already asks them)
-- Do not restate or paraphrase the card meaning or anything it says about the card. It is already on screen above this
-- Do not explain the transit in general terms — tell them what THIS transit means in THEIR life right now
-- You may name their moon sign or nakshatra once, if it sharpens the point. Use only the sidereal values given below, never a western sign
+${dataNote}
 
-Do not write like a language model. These are the tells:
-- No "it's not X, it's Y", "not just X but Y", or any sentence built on a correction
-- No groups of three. Two things, or four, or one. A triad is the shape a machine reaches for when it has nothing to add
-- No "at its core", "the real question is", "what really matters", "fundamentally", "the truth is". They announce depth instead of having it
-- No sayings of the form "X is the Y of Z" — "grief is the language of love" and anything like it
-- No "stands as", "serves as", "represents", "marks", "is a testament to". Use is, has, does
-- No trailing -ing clauses that comment on the sentence they hang off: "revealing...", "reflecting...", "speaking to...", "highlighting...", "a reminder that..."
-- Never these words: version, draft, thread, loop, profound, vibrant, rich, crucial, key, landscape, tapestry, interplay, intricate, testament, deeply, truly, simply, powerful
-- Do not end on reassurance or a lift. Stop on the last real observation, even if it sits badly. The discomfort is the point
-- Vary the sentence lengths. Do not write three medium sentences in a row
-- No one-word or fragment sentences for drama
-- The phrases you are given as source material use em dashes. That is the author's punctuation, not yours. Do not copy it
-
-${dataNote ? `Data note: ${dataNote}` : ''}
-
-About this person:
-- Janma nakshatra: ${nakshatraName} — fixed at birth, the deepest layer of how they are built
-- Moon sign / janma rashi (sidereal): ${moonSign} — in Jyotish this is the primary sign, how they actually feel and process
-- Sun sign (sidereal): ${sunSign} — secondary here; the outward-facing self, not the core
-- Card drawn: ${cardName} (${orientation})
-- Card themes: ${coreThemes}
-- Emotional tone of this card: ${emotionalTone}
-
-What's happening in their chart right now.
-
-This is read the Jyotish way, in layers that move at different speeds: the dasha
-is the chapter they are years into, the gochara is where the grahas are sitting
-relative to their birth Moon, and the drishti is what has its attention on what
-today. The chapter is the backdrop; the strongest thread is the foreground. Let
-the two speak to each other — a small daily pressure inside a long chapter reads
-very differently from the same pressure inside a different one.
-
+The reader:
+- janma nakshatra: ${nakshatraName}; moon sign: ${moonSign}; sun sign: ${sunSign} (all sidereal)
+- card drawn: ${cardName} (${orientation}); its themes: ${coreThemes}; its tone: ${emotionalTone}
+${retrogrades.length ? `- retrograde right now: ${retrogrades.join(', ')}\n` : ''}
+Their sky today:
 ${vedicContext}
 
-Supporting western-style reading of the same sky, use only if it adds something:
-- ${transitingPlanet} ${aspectType} ${natalPlanet}, ${phaseMeaning[phase] || phase}
-- landing in the ${house}th house: ${houseTheme}
+Return a JSON object with exactly these five fields:
 
-Specifics you may name, because they are plain facts about the sky:
-- Timing of this transit: ${timing}
-- Life area it is working on: ${houseTheme}
-${retrogrades.length ? `- Retrograde right now: ${retrogrades.join(', ')} (revisiting rather than advancing)\n` : ''}
-For this reading only, so it does not sound like yesterday's:
-- Angle: ${openingAngle}
-- Sentence plan for "insight": ${sentencePlan}
-- If you use an image at all, take it from this pool and use only one: ${imagePool}
-- Keep to the plan above even if another shape feels more natural. Naturalness is how the repeats get in
+"keyPhrase": 3 to 5 words, lowercase. A headline that could only come from this card meeting this factor.
 
-Write a JSON object with exactly these four fields:
+"insight": at most 90 words, ${sentencePlan}. All of steps 1 to 3 above (step 4 only if it earns its place), in whatever order the opening needs: ${opening}.
 
-Length: this is read on a phone and a desktop in a few seconds, so be specific and brief. Every sentence must carry a concrete feeling or fact. Cut anything that only sounds wise.
+"forToday": at most 55 words, one short paragraph. A single small thing to do today that is built around one real work of human culture: this time, ${workKind}. Name exactly one work, with its maker or tradition, never two and never "or". Only name something you are certain exists. The verb must suit the work: you listen to a song or a podcast, watch a scene, play a level, look at a picture, read a poem or a story, cook or taste a dish; for a long epic or a myth, name one episode and say read it or tell it to yourself. Choose a work ${era} where the kind allows it, from anywhere in the world, and skip the obvious pick: a less-famous work by someone well known, or a real work by someone less known, is better than the first thing that comes to mind. Never use any of these, they are everyone's first pick: ${OBVIOUS_WORKS_PROMPT}. For a film, series, game or album, point at one scene, episode, level or track. The thing to do happens with or around the work (while it plays, standing in front of it, after reading a few lines), takes under ten minutes, and belongs to the card's territory: ${territory}. Build it around ${actionMedium}. Make it a little playful and oddly precise (a number, a duration, a particular object). Say in a few words what to look or listen for in the work, tied to today's reading. Never a tarot or astrology resource or a self-help book, and nothing that sounds like wellness advice (breathing, journaling, gratitude, walks).
 
-"keyPhrase": 3-5 words. The headline for this specific moment, something that could only come from this card and this transit. Not a platitude. Lowercase.
+"carry": 2 to 6 words, lowercase. A phrase to turn over in your head today, odd and specific. Not a question, not advice.
 
-"insight": at most 60 words, two or three sentences, in everyday words. Speak to the feeling that the chart and the card point at together, and say what it could mean for them today. The reader must be able to say in one sentence what it told them. Order: first, name plainly the emotional weather they may be in (a mood, a pressure, a restlessness, a softness, with its quality: what it is like to be inside it). Second, say why it is this strong or this stuck, using the transit in plain words with its timing. Third, say what it could mean: what the feeling is asking for, or what it is not a sign of. Use "may" and "might", never "will". Do not use a metaphor as the main content. At most one image in the whole reading, and only after the plain statement. Never build the reading on a single repeated word or metaphor: use each noun once. No advice, no questions.
-
-"action": one sentence, at most 25 words. Something to do or try today, invented fresh for this reading, in the territory of this card: ${territory}. Treat it as a small experiment or a game, the kind of thing that makes the reader smile or raise an eyebrow, and that they can do in under ten minutes with what is within reach. Make it oddly precise (a number, a duration, a particular object). It must fit the feeling the insight named. This time, build it around: ${actionMedium}. If the first idea that comes to mind is a common one, throw it out and take a stranger one. Do not write anything that sounds like wellness advice (deep breathing, journaling, meditating, gratitude lists, drinking water, taking a walk). A body move is fine only if it has a twist you would not find on a wellness site.
-Do not open with \"notice\". Vary how the action begins, and never start it with a body part.
-
-"memoryNote": One sentence, lowercase. An honest private note about what's active in this person's inner life right now — written as a theme, not an event. No card names, no planet names, no "they" or "you". Pattern language only ("tension between X and Y" or "themes of A surfacing alongside B").
+"memoryNote": one sentence, lowercase. A private note on the theme active in their inner life, as a pattern, not an event. No card or planet names, no "they" or "you".
 
 Return only valid JSON, no markdown, no extra text.`;
 
@@ -326,39 +201,115 @@ Return only valid JSON, no markdown, no extra text.`;
 
   const anthropic = new Anthropic({ apiKey });
 
+  // Sonnet first: Haiku wrote vaguer readings and is more likely to name a "go deeper"
+  // work that does not exist. Haiku stays as the fallback so a Sonnet outage still gives a reading.
+  const models = ['claude-sonnet-5-5', 'claude-haiku-4-5-20251001'];
+  for (const model of models) {
+    const parsed = await insightFrom(anthropic, model, prompt, cardSky(cardId)?.grahas ?? []);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+/** Parses the model's JSON and applies the checks that do not depend on it being obeyed. */
+function parseInsight(text: string): ClaudeInsight | null {
+  // Strip markdown code fences if Claude wrapped the JSON
+  const rawText = text.trim().replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
+  const parsed = JSON.parse(rawText) as ClaudeInsight;
+  if (!parsed.keyPhrase || !parsed.insight || !parsed.forToday) return null;
+
+  // The voice is lowercase and the prompt does not always win, so it is enforced here.
+  // forToday is left alone: it names real works and their makers.
+  // Length is the other thing the prompt cannot guarantee: whole sentences only.
+  parsed.insight = clipToSentences(parsed.insight.toLowerCase(), 100);
+  parsed.keyPhrase = parsed.keyPhrase.toLowerCase().split(/\s+/).slice(0, 6).join(' ');
+  if (typeof parsed.memoryNote === 'string') parsed.memoryNote = parsed.memoryNote.toLowerCase();
+  parsed.forToday = clipToSentences(parsed.forToday, 65);
+  parsed.carry = typeof parsed.carry === 'string'
+    ? parsed.carry.toLowerCase().split(/\s+/).slice(0, 8).join(' ').replace(/[.?!]+$/, '')
+    : '';
+
+  // No em dashes, plain quotes — see lib/utils/humanise.ts.
+  return humaniseFields(parsed);
+}
+
+/** The reply's text. Sonnet 5.5 puts a thinking block first unless thinking is off, so never read content[0]. */
+function textOf(msg: Anthropic.Message): string {
+  return msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+}
+
+/**
+ * Per-model request settings. Sonnet 5.5 thinks by default and the thinking counts
+ * against max_tokens, which cut the JSON off. "between_tools" (this model's way of
+ * saying off) still let it think on the revision call and run out of room, so effort
+ * is set low as well, and max_tokens leaves space for whatever thinking it does.
+ * The SDK version here predates both fields, hence the cast.
+ */
+function settingsFor(model: string) {
+  return model.startsWith('claude-sonnet-5')
+    ? ({ max_tokens: 4000, thinking: { type: 'between_tools' }, output_config: { effort: 'low' } } as unknown as { max_tokens: number })
+    : { max_tokens: 1200 };
+}
+
+async function insightFrom(
+  anthropic: Anthropic,
+  model: string,
+  prompt: string,
+  rulers: Graha[],
+): Promise<ClaudeInsight | null> {
   try {
-    const message = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 350,
-      messages: [
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ],
+    const first = await anthropic.messages.create({
+      model,
+      ...settingsFor(model),
+      messages: [{ role: 'user', content: prompt }],
     });
+    if (first.stop_reason === 'max_tokens') console.warn(`reading hit max_tokens on ${model}`);
+    const firstText = textOf(first);
+    if (!firstText.trim()) {
+      console.warn(`empty reading on ${model}: stop_reason=${first.stop_reason}, blocks=${first.content.map((b) => b.type).join(',') || 'none'}`);
+    }
+    const draft = parseInsight(firstText);
+    if (!draft) return null;
 
-    const content = message.content[0];
-    if (content.type !== 'text') return null;
+    // The slips the prompt asks against and does not always prevent (banned words,
+    // a sentence built on a correction, two works offered, a wrong ruler). Found in
+    // code, fixed by the model: one revision, with the problems spelled out.
+    const problems = readingProblems(draft, rulers);
+    if (!problems.length) return draft;
+    console.info(`reading sent back for revision on ${model}: ${problems.length} problem(s)`);
 
-    // Strip markdown code fences if Claude wrapped the JSON
-    const rawText = content.text.trim().replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
-    const parsed = JSON.parse(rawText) as ClaudeInsight;
-
-    // Basic validation
-    if (!parsed.keyPhrase || !parsed.insight || !parsed.action) return null;
-
-    // The prompt asks for no em dashes and mostly gets its way. This is the
-    // part that does not depend on being obeyed — see lib/utils/humanise.ts.
-    // Length is the other thing the prompt asks for and cannot guarantee, so
-    // it is enforced here too: whole sentences only, never cut mid-thought.
-    parsed.insight = clipToSentences(parsed.insight, 65);
-    parsed.action = clipToSentences(parsed.action, 30);
-    parsed.keyPhrase = parsed.keyPhrase.split(/\s+/).slice(0, 6).join(' ');
-
-    return humaniseFields(parsed);
+    try {
+      const revision = await anthropic.messages.create({
+        model,
+        ...settingsFor(model),
+        messages: [
+          { role: 'user', content: prompt },
+          { role: 'assistant', content: firstText },
+          {
+            role: 'user',
+            content: `Revise this reading. Fix only these problems and keep everything else as it is:\n${problems.map((p) => `- ${p}`).join('\n')}\n\nReturn the full JSON object again, same five fields, nothing else.`,
+          },
+        ],
+      });
+      const revisedText = textOf(revision);
+      if (!revisedText.trim()) {
+        console.warn(`empty revision on ${model}: stop_reason=${revision.stop_reason}, blocks=${revision.content.map((b) => b.type).join(',') || 'none'}`);
+      }
+      const revised = parseInsight(revisedText);
+      if (revised) {
+        const left = readingProblems(revised, rulers);
+        // Keep whichever has fewer problems; a revision that made it worse is dropped.
+        if (left.length <= problems.length) {
+          if (left.length) console.warn(`reading still has ${left.length} problem(s) after revision on ${model}`);
+          return revised;
+        }
+      }
+    } catch (error) {
+      console.error(`reading revision failed on ${model}, keeping the first draft:`, error);
+    }
+    return draft;
   } catch (error) {
-    console.error('Claude insight generation failed:', error);
+    console.error(`Claude insight generation failed on ${model}:`, error);
     return null;
   }
 }
@@ -366,7 +317,7 @@ Return only valid JSON, no markdown, no extra text.`;
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { birthDate, birthTime, birthLocation, seed, cardId, isReversed, memoryNotes, recentCards, here } = body;
+    const { birthDate, birthTime, birthLocation, seed, cardId, isReversed, memoryNotes, recentCards, recentLeads, here } = body;
 
     if (!birthDate || !isValidDate(birthDate)) {
       return NextResponse.json(
@@ -387,6 +338,11 @@ export async function POST(request: Request) {
       : [];
     const sanitizedRecentCards = Array.isArray(recentCards)
       ? recentCards.slice(0, 10).map((c: unknown) => sanitizeText(c, 50))
+      : [];
+
+    const GRAHA_NAMES = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'rahu', 'ketu'];
+    const sanitizedRecentLeads = Array.isArray(recentLeads)
+      ? recentLeads.slice(0, 5).filter((g: unknown): g is Graha => typeof g === 'string' && GRAHA_NAMES.includes(g))
       : [];
 
     // Parse birth date
@@ -427,6 +383,9 @@ export async function POST(request: Request) {
     // The Jyotish read: dasha, gochara, drishti, dignity. This is what the
     // reading leads on — the western transit above is kept as a supporting
     // detail rather than the whole story.
+    // The card picks which part of the sky the reading is about: the live factor that
+    // touches the card's traditional ruler or sign (lib/data/card-sky.ts).
+    const card = cardSky(sanitizedCardId);
     const now = new Date();
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const vedic = buildVedicContext(
@@ -435,19 +394,15 @@ export async function POST(request: Request) {
       grahaPositionsAt(tomorrow),
       now,
       typeof seed === 'number' ? seed : 0.5,
-      cardPlanetAffinity[sanitizedCardId]?.planets ?? [],
+      card,
+      sanitizedRecentLeads,
     );
-    const vedicContext = describeVedicContext(vedic, natalChart);
+    const vedicContext = describeVedicContext(vedic, natalChart, cardArchetypes[sanitizedCardId]?.name || sanitizedCardId, card);
 
     // Generate Claude insight (with memory context if available)
     const claudeInsight = await generateClaudeInsight(
       sanitizedCardId,
       isReversed || false,
-      dominantTransit.transitingPlanet,
-      dominantTransit.natalPlanet,
-      dominantTransit.aspect,
-      dominantTransit.phase,
-      dominantTransit.house,
       sanitizedMemoryNotes,
       sanitizedRecentCards,
       sunSign,
@@ -456,7 +411,6 @@ export async function POST(request: Request) {
       !!sanitizedBirthTime,
       !!sanitizedLocation,
       vedicContext,
-      describeTiming(dominantTransit),
       getRetrogradePlanets(now),
     );
 
