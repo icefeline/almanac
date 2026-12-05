@@ -525,6 +525,14 @@ const ISLAND_TINTS = 6;
  * whichever edge the next cycle picks — so they arrive and depart from every
  * direction over a session. `still` (reduced motion) parks them at home instead.
  */
+/**
+ * What a plant's or island's height is a fraction of. On a landscape screen it is just the height; on a tall narrow
+ * phone the height alone would make islands wider than the screen and stand the toadstools over everything, so it is
+ * capped by the width (plants a little more loosely, so the meadow still rises).
+ */
+const islandUnit = (w: number, h: number) => Math.min(h, w * 1.3);
+const plantUnit = (w: number, h: number) => Math.min(h, w * 1.6);
+
 export function islandPose(
   p: Plant,
   w: number,
@@ -532,7 +540,7 @@ export function islandPose(
   t: number,
   still: boolean,
 ): { cx: number; cy: number; W: number } | null {
-  const W = p.height * h * 0.55;
+  const W = p.height * islandUnit(w, h) * 0.55;
   const bob = still ? 0 : Math.sin(t * 0.4 + p.phase) * h * 0.008;
   if (still) return { cx: p.x * w, cy: (p.y ?? 0.2) * h, W };
 
@@ -2045,7 +2053,7 @@ export function drawGarden(
     }
     const growth = plantGrowth(p, grow);
     if (growth <= 0.01) continue;
-    const H = p.height * h * growth;
+    const H = p.height * plantUnit(w, h) * growth;
     drawPlant(g, p, p.x * w, p.dir === 1 ? h + 2 : -2, H, sway, open, still, p.x);
   }
   if (!still) drawBlownPetals(g, w, h, sway);
