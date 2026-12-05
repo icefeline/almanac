@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { SKY_FX, readSkyFx } from '@/lib/utils/sky-fx';
 
 /**
  * TEMPORARY: pins the sky to an hour so the reading page can be seen against every
@@ -25,6 +26,7 @@ const FACES = ['dither', 'sixtyfour', 'sans', 'serif', 'plain'];
 export default function TimeSwitch() {
   const [i, setI] = useState(0);
   const [face, setFace] = useState(0);
+  const [fx, setFx] = useState(() => (typeof window === 'undefined' ? 0 : Math.max(0, SKY_FX.indexOf(readSkyFx()))));
   if (process.env.NODE_ENV === 'production') return null;
 
   const go = (n: number) => {
@@ -42,6 +44,17 @@ export default function TimeSwitch() {
       /* storage unavailable */
     }
     window.dispatchEvent(new Event('sg:namefont'));
+  };
+
+  const nextFx = () => {
+    const k = (fx + 1) % SKY_FX.length;
+    setFx(k);
+    try {
+      localStorage.setItem('sg-fx', SKY_FX[k]);
+    } catch {
+      /* storage unavailable */
+    }
+    window.dispatchEvent(new Event('sg:fx'));
   };
 
   const btn: React.CSSProperties = {
@@ -65,6 +78,7 @@ export default function TimeSwitch() {
       </button>
       <button type="button" style={btn} onClick={() => go(i + 1)} aria-label="later">&gt;</button>
       <button type="button" style={{ ...btn, marginLeft: 6 }} onClick={nextFace}>name: {FACES[face]}</button>
+      <button type="button" style={{ ...btn, marginLeft: 6 }} onClick={nextFx}>fx: {SKY_FX[fx]}</button>
     </div>
   );
 }

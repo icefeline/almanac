@@ -158,7 +158,7 @@ export function Journey({ children, cue = true }: { children: ReactNode; /** Sho
     const fitAll = () => {
       fitRaf = 0;
       el.querySelectorAll<HTMLElement>(`.${styles.sceneHero}`).forEach((scene) => {
-        const stack = scene.firstElementChild as HTMLElement | null;
+        const stack = scene.querySelector<HTMLElement>(`:scope > .${styles.sceneStack}`);
         if (!stack) return;
         stack.style.zoom = '';
         stack.style.width = '';
@@ -176,7 +176,7 @@ export function Journey({ children, cue = true }: { children: ReactNode; /** Sho
       const wide = window.innerWidth > 760;
       // (a transform, not zoom: zoom's treatment of widths differs between browsers, and a stack wider than its scene is cut off at the scene's edge)
       el.querySelectorAll<HTMLElement>(`.${styles.scene}:not(.${styles.sceneHero})`).forEach((scene) => {
-        const stack = scene.firstElementChild as HTMLElement | null;
+        const stack = scene.querySelector<HTMLElement>(`:scope > .${styles.sceneStack}`);
         if (!stack) return;
         stack.style.transform = '';
         stack.style.transformOrigin = '';
@@ -203,15 +203,88 @@ export function Journey({ children, cue = true }: { children: ReactNode; /** Sho
           if (fits()) break;
         }
       });
+      evenGaps();
     };
+    // On a wide screen the scenes are spaced by what can be seen, not by their boxes. Every scene is the same width, but
+    // the card and the short scenes fill only the middle of theirs, so the space between one scene's last word and the
+    // next scene's first was 90px in one place and 400px in another. Each scene after the first is pulled in or pushed
+    // out until the gap from the visible edge of the one before is the same everywhere.
+    const evenGaps = () => {
+      const scenes = Array.from(el.querySelectorAll<HTMLElement>(`.${styles.track} > .${styles.scene}`));
+      scenes.forEach((sc) => (sc.style.marginLeft = ''));
+      if (scenes.length < 2) return;
+      // The card has the first screen to itself: the scene after it starts exactly at the screen's right edge, so after
+      // the calendar is torn away nothing of "for you" shows until the reader moves on. (Its width is set in several
+      // places in the stylesheet, one per screen size, and none of them is a whole screen, so it is squared up here.)
+      const heroFirst = scenes[0].classList.contains(styles.sceneHero);
+      if (heroFirst) {
+        const heroRight = scenes[0].getBoundingClientRect().right - el.getBoundingClientRect().left + el.scrollLeft;
+        scenes[1].style.marginLeft = `${Math.round(el.clientWidth - heroRight)}px`;
+      }
+      if (window.innerWidth <= 760) return;
+      const ink = (sc: HTMLElement) => {
+        const box = sc.getBoundingClientRect();
+        let l = Infinity;
+        let r = -Infinity;
+        const take = (rect: DOMRect) => {
+          if (!rect.width || !rect.height) return;
+          l = Math.min(l, Math.max(rect.left, box.left));
+          r = Math.max(r, Math.min(rect.right, box.right));
+        };
+        const walk = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
+        let t: Node | null;
+        while ((t = walk.nextNode())) {
+          const host = t.parentElement;
+          if (!t.textContent?.trim() || !host || host.closest('svg')) continue;
+          // screen-reader text is clipped to a pixel but its range still spans the whole line, far off to the side
+          const hb = host.getBoundingClientRect();
+          if (hb.width <= 1 || hb.height <= 1) continue;
+          const range = document.createRange();
+          range.selectNodeContents(t);
+          Array.from(range.getClientRects()).forEach(take);
+        }
+        // canvases are left out: the card name's is as wide as the scene whatever the name (its letters are measured from
+        // the transparent text under it instead), and the distill field's tracking overlay hangs outside the scene on purpose
+        sc.querySelectorAll<HTMLElement | SVGElement>('img, svg').forEach((n) => {
+          if (n.parentElement?.closest('svg')) return;
+          // the keyword ring is as wide as its words, not its square box (marked data-ink="words"); any other drawing,
+          // like the distill field with its tracking lines, is as wide as it is drawn
+          const words = n.getAttribute('data-ink') === 'words' ? n.querySelectorAll<SVGTextElement>('text') : [];
+          if (words.length) words.forEach((w) => take(w.getBoundingClientRect()));
+          else take(n.getBoundingClientRect());
+        });
+        return l === Infinity ? null : { left: l - box.left, right: box.right - r };
+      };
+      const gap = Math.max(96, window.innerWidth * 0.07);
+      const edges = scenes.map(ink);
+      for (let i = heroFirst ? 2 : 1; i < scenes.length; i++) {
+        const before = edges[i - 1];
+        const here = edges[i];
+        if (!before || !here) continue;
+        scenes[i].style.marginLeft = `${Math.round(gap - before.right - here.left)}px`;
+      }
+    };
+
     const queueFit = () => {
       if (!fitRaf) fitRaf = requestAnimationFrame(fitAll);
     };
     queueFit();
     const ro = new ResizeObserver(queueFit);
     ro.observe(el);
-    const mo = new MutationObserver(queueFit);
+    // and every scene's contents, since some size their own text after they mount (the about scene fits its words to
+    // the page), which neither the strip's own size nor a change to the text would report
+    const watchContents = () =>
+      el.querySelectorAll<HTMLElement>(`.${styles.sceneStack} > *`).forEach((n) => ro.observe(n));
+    watchContents();
+    // New words (the reading arriving) are fitted straight away, before the browser paints: waiting a frame showed
+    // them once at full size, then shrunk and shifted, which read as a glitch.
+    const mo = new MutationObserver(() => {
+      watchContents();
+      if (fitRaf) cancelAnimationFrame(fitRaf);
+      fitAll();
+    });
     mo.observe(el, { childList: true, subtree: true, characterData: true });
+    document.fonts?.ready.then(queueFit).catch(() => {});
     window.addEventListener('resize', queueFit);
 
     let startX = 0;
@@ -363,10 +436,15 @@ export function Journey({ children, cue = true }: { children: ReactNode; /** Sho
 export function Scene({ children, hero = false, name, hint }: { children: ReactNode; hero?: boolean; name?: string; hint?: string }) {
   return (
     <section className={`${styles.scene} ${hero ? styles.sceneHero : ''}`}>
-      {/* the label and the hero are one centred group, so there is no dead space between them */}
+      {/* Every other scene pins its label to the top corner, outside the stack: the stack is scaled down to fit when
+          its words run long (see fitAll above), and a label inside it shrank and slid down with it, so the headings
+          no longer lined up from scene to scene. */}
+      {!hero && name && <div className={styles.sceneLabel}>{name}</div>}
+      {!hero && hint && <div className={styles.sceneHint}>{hint}</div>}
+      {/* the card's label and the card are one centred group, so there is no dead space between them */}
       <div className={styles.sceneStack}>
-        {name && <div className={styles.sceneLabel}>{name}</div>}
-        {hint && <div className={styles.sceneHint}>{hint}</div>}
+        {hero && name && <div className={styles.sceneLabel}>{name}</div>}
+        {hero && hint && <div className={styles.sceneHint}>{hint}</div>}
         {children}
       </div>
     </section>

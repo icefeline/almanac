@@ -1,5 +1,6 @@
 'use client';
 
+import { aiReadingsOn } from '@/lib/utils/settings';
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { TarotCard as TarotCardType } from '@/lib/types/tarot';
 import { getActiveMeaning, getActiveKeywords } from '@/lib/utils/card-utils';
@@ -162,6 +163,23 @@ function convertToTransitData(transit: ActiveTransit): TransitData {
   };
 }
 
+const RECENT_LEADS_KEY = 'sg-recent-leads';
+
+function readRecentLeads(): { date: string; actor: string }[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_LEADS_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter(l => l && typeof l.actor === 'string' && typeof l.date === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Newest first, one entry per day, last five days. */
+function rememberLead(date: string, actor: string) {
+  const rest = readRecentLeads().filter(l => l.date !== date);
+  localStorage.setItem(RECENT_LEADS_KEY, JSON.stringify([{ date, actor }, ...rest].slice(0, 5)));
+}
+
 export default function TarotCard({ card, isReversed, isRevealed, animateReveal, artVisibleEarly, peek = false, userName, cardDate, footer, surface = 'page' }: TarotCardProps) {
   const activeMeaning = getActiveMeaning(card, isReversed);
   const activeKeywords = getActiveKeywords(card, isReversed);
@@ -270,13 +288,14 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
    * traditional meaning. Defaults to on so anyone who onboarded before this
    * existed is unaffected.
    */
-  const personalisationOn = (): boolean => {
-    try {
-      return localStorage.getItem('slow-garden-personalise') !== 'false';
-    } catch {
-      return true;
-    }
-  };
+  const personalisationOn = aiReadingsOn;
+  // the settings window can turn the reading on or off while this page is open; re-render when it does
+  const [settingsTick, setSettingsTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setSettingsTick((n) => n + 1);
+    window.addEventListener('sg:settings', bump);
+    return () => window.removeEventListener('sg:settings', bump);
+  }, []);
 
   const FREE_READING_DAYS = 7;
   const READING_DAYS_KEY = 'slow-garden-reading-days';
@@ -347,6 +366,11 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
         `${r.cardName}${r.isReversed ? ' (reversed)' : ''}`
       );
 
+      // Which planet led the last few days' readings, so a slow transit (saturn sits
+      // in one sign for years) doesn't open every reading. Today's own entry is left
+      // out, so regenerating today doesn't count against itself.
+      const recentLeads = readRecentLeads().filter(l => l.date !== readingDate).map(l => l.actor);
+
       const response = await fetch('/api/calculate-transit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -359,6 +383,7 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
           isReversed,
           memoryNotes,
           recentCards,
+          recentLeads,
           here
         })
       });
@@ -374,6 +399,7 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
         }
 
         const data = await response.json();
+        if (data.vedic?.lead?.actor) rememberLead(readingDate, data.vedic.lead.actor);
         const dominantTransit: ActiveTransit = data.dominantTransit;
 
         if (!data.claudeInsight) {
@@ -402,7 +428,10 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
         const freshInsight: GeneratedInsight = {
           keyPhrase: data.claudeInsight.keyPhrase,
           insight: data.claudeInsight.insight,
-          action: data.claudeInsight.action,
+          // AI readings carry forToday now; action stays empty so the old "try this" line does not show
+          action: data.claudeInsight.action ?? '',
+          forToday: data.claudeInsight.forToday,
+          carry: data.claudeInsight.carry,
           transitInfo: transitMeta?.transitInfo || '',
           transitExplanation: transitMeta?.transitExplanation || {
             transitingPlanet: dominantTransit.transitingPlanet,
@@ -461,7 +490,7 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
     if (!personalisationOn()) return;
     const timer = setTimeout(fetchInsight, 800);
     return () => clearTimeout(timer);
-  }, [isRevealed, card.id, isReversed, generatedInsight, insightError]);
+  }, [isRevealed, card.id, isReversed, generatedInsight, insightError, settingsTick]);
 
   // Convert card ID to filename
   const getCardFilename = (cardId: string, cardName: string) => {
@@ -629,6 +658,8 @@ export default function TarotCard({ card, isReversed, isRevealed, animateReveal,
               keyPhrase={generatedInsight?.keyPhrase || ''}
               insight={generatedInsight?.insight || ''}
               action={generatedInsight?.action}
+              forToday={generatedInsight?.forToday}
+              carry={generatedInsight?.carry}
               transitExplanation={generatedInsight?.transitExplanation}
               exact={generatedInsight?.readout?.exact}
               patterns={generatedInsight?.patterns}

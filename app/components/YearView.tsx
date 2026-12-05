@@ -856,6 +856,7 @@ export default function YearView({ year, journalEntries, onDateClick, onNavigate
             isReversed={entry.isReversed || false}
             rect={w.rect}
             z={w.z}
+            active={openWins.every(v => v.z <= w.z)}
             sky={w.sky}
             onFocus={() => setOpenWins(prev =>
               // Already front-most: don't churn state on every mousedown.
