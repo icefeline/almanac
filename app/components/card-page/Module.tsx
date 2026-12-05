@@ -10,6 +10,7 @@ import { PatternStamps } from './PatternStamp';
 const SHOW_PATTERNS = false;
 import type { DetectedPattern } from '@/lib/utils/pattern-detector';
 import { explainTransit } from '@/lib/data/transit-plain';
+import RetroWindow from '../RetroWindow';
 
 /**
  * How the module fills in.
@@ -58,6 +59,10 @@ interface ModuleProps {
   keyPhrase: string;
   insight: string;
   action?: string;
+  /** One small thing to do today, woven around a real work of culture. */
+  forToday?: string;
+  /** A short phrase to turn over today, set under forToday. */
+  carry?: string;
   transitExplanation?: TransitExplanation;
   /** Whether the aspect is at peak — the log line's EXACT: YES/NO. */
   exact?: boolean;
@@ -98,6 +103,8 @@ export function Module({
   keyPhrase,
   insight,
   action,
+  forToday,
+  carry,
   transitExplanation,
   exact,
   isLoading,
@@ -110,6 +117,15 @@ export function Module({
   terms = [],
 }: ModuleProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  // on a wide screen the explanation opens in a window, as on the about page; a phone keeps it inline under the button
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 761px)');
+    const sync = () => setWide(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   /** Which of the two waiting lines is showing. Only ever advances 0 → 1. */
   const [waiting, setWaiting] = useState(0);
@@ -171,6 +187,20 @@ export function Module({
         phaseMeaning: transitExplanation.phaseMeaning,
       })
     : null;
+  const explainText = plain ? (
+    <>
+      <p><strong>what it is ~</strong> {plain.whatItIs}</p>
+      <p><strong>{plain.whyLabel} ~</strong> {plain.why}</p>
+      <p><strong>how long ~</strong> {plain.howLong}</p>
+    </>
+  ) : transitExplanation ? (
+    <p>
+      {transitExplanation.transitingPlanet} ({transitExplanation.transitingPlanetMeaning})
+      is making a {transitExplanation.aspectType} ({transitExplanation.aspectMeaning}) to
+      your natal {transitExplanation.natalPlanet} (
+      {transitExplanation.natalPlanetMeaning}). {transitExplanation.phaseMeaning}
+    </p>
+  ) : null;
   const explainBlock = plain || transitExplanation?.transitingPlanetMeaning ? (
     <div className={styles.explain}>
       <button
@@ -179,23 +209,18 @@ export function Module({
         style={{ marginTop: 0 }}
         onClick={() => setIsExpanded(!isExpanded)}
         aria-expanded={isExpanded}
+        aria-haspopup={wide ? 'dialog' : undefined}
       >
-        {isExpanded ? 'close' : 'what is this transit'}
+        {isExpanded && !wide ? 'close' : 'what is this transit'}
       </button>
-      {isExpanded && plain && (
-        <>
-          <p style={{ marginTop: 10 }}><strong>what it is ~</strong> {plain.whatItIs}</p>
-          <p style={{ marginTop: 6 }}><strong>{plain.whyLabel} ~</strong> {plain.why}</p>
-          <p style={{ marginTop: 6 }}><strong>how long ~</strong> {plain.howLong}</p>
-        </>
-      )}
-      {isExpanded && !plain && transitExplanation && (
-        <p style={{ marginTop: 10 }}>
-          {transitExplanation.transitingPlanet} ({transitExplanation.transitingPlanetMeaning})
-          is making a {transitExplanation.aspectType} ({transitExplanation.aspectMeaning}) to
-          your natal {transitExplanation.natalPlanet} (
-          {transitExplanation.natalPlanetMeaning}). {transitExplanation.phaseMeaning}
-        </p>
+      {isExpanded && !wide && <div className={styles.explainInline}>{explainText}</div>}
+      {isExpanded && wide && (
+        <RetroWindow title="what is this transit" icon="question" width={320} onClose={() => setIsExpanded(false)}>
+          {/* the about page's faq answer: the question in the title bar, the answer in a white box, nothing else */}
+          <div className="wd-client">
+            <div className="wd-note is-answer">{explainText}</div>
+          </div>
+        </RetroWindow>
       )}
     </div>
   ) : null;
@@ -301,7 +326,18 @@ export function Module({
 
           {SHOW_PATTERNS && patternShown && patterns && patterns.length > 0 && <PatternStamps patterns={patterns} />}
 
-          {action && (
+          {forToday && (
+            <div className={styles.try}>
+              <div className={styles.tryLabel}>
+                <span className={styles.mark}>&gt; for today</span>
+              </div>
+              <p className={styles.pull}>{forToday}</p>
+              {carry && <p className={styles.pull} style={{ marginTop: '0.9em', opacity: 0.75 }}>{carry}</p>}
+            </div>
+          )}
+
+          {/* older saved readings, from before "for today" */}
+          {!forToday && action && (
             <div className={styles.try}>
               <div className={styles.tryLabel}>
                 <span className={styles.mark}>&gt; try this</span>
@@ -309,6 +345,7 @@ export function Module({
               <p className={styles.pull}>{emphasise(action, [keyPhrase, ...terms])}</p>
             </div>
           )}
+
 
         </>
       )}

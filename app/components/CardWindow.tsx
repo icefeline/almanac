@@ -3,6 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TarotCard as TarotCardType } from '@/lib/types/tarot';
 import type { Sky } from '@/lib/data/skies';
+import { glyph } from './about/pixels';
+import './about/about-desktop.css';
+import './retro-window.css';
+
+/* the about page's title-bar buttons, so a card window and an about window wear the same bar */
+const GLYPHS = {
+  close: glyph(['XX....XX', '.XX..XX.', '..XXXX..', '...XX...', '..XXXX..', '.XX..XX.', 'XX....XX']),
+  max: glyph(['XXXXXXXXX', 'XXXXXXXXX', 'X.......X', 'X.......X', 'X.......X', 'X.......X', 'X.......X', 'X.......X', 'XXXXXXXXX']),
+  restore: glyph(['..XXXXXX', '..XXXXXX', '..X....X', 'XXXXXX.X', 'XXXXXX.X', 'X....X.X', 'X....XXX', 'X....X..', 'XXXXXX..']),
+};
 
 export interface WindowRect { x: number; y: number; w: number; h: number }
 
@@ -13,6 +23,8 @@ interface CardWindowProps {
   /** Where the window starts, already anchored and clamped by the opener. */
   rect: WindowRect;
   z: number;
+  /** The front-most window: its bar is navy, the others greyed, as on the about page. */
+  active?: boolean;
   /**
    * The sky this card was drawn under. Decided by the opener from the day's
    * own draw stamp, so it is the same sky every time this card is opened.
@@ -95,7 +107,7 @@ export function rectForCell(cell: DOMRect | null, index: number): WindowRect {
 }
 
 export default function CardWindow({
-  date, card, isReversed, rect, z, onFocus, onClose,
+  date, card, isReversed, rect, z, active = true, onFocus, onClose,
 }: CardWindowProps) {
   /**
    * Where the window is, and — while it is zoomed — where it came from, so the
@@ -192,35 +204,31 @@ export default function CardWindow({
         '--sky-body': 'var(--w-body)',
       } as React.CSSProperties}
     >
-      <div
-        onMouseDown={begin('move')}
-        className="flex-none h-[30px] flex items-center gap-2 px-1.5 cursor-move"
-        style={{
-          background: 'var(--accent-c, #2B35D6)',
-          borderBottom: '2px solid #000',
-          color: 'var(--on-accent-c, #F7F4E6)',
-        }}
-      >
-        <button
-          onMouseDown={e => { e.stopPropagation(); onClose(); }}
-          aria-label={`Close ${fileName}`}
-          className="w-[15px] h-[15px] flex-none hover:!bg-white"
-          style={{ background: '#C0C0C0', border: '2px solid #000', boxShadow: 'inset 1px 1px 0 #fff, inset -1px -1px 0 #808080' }}
-        />
-        <span className="flex-1 h-[11px]" style={{ background: 'repeating-linear-gradient(currentColor 0 1px, transparent 1px 3px)' }} />
-        <span
-          className="whitespace-nowrap"
-          style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: 20, letterSpacing: '.06em' }}
-        >
-          {fileName}
-        </span>
-        <span className="flex-1 h-[11px]" style={{ background: 'repeating-linear-gradient(currentColor 0 1px, transparent 1px 3px)' }} />
-        <button
-          onMouseDown={e => { e.stopPropagation(); zoom(); }}
-          aria-label={`Zoom ${fileName}`}
-          className="w-[15px] h-[15px] flex-none hover:!bg-white"
-          style={{ background: '#C0C0C0', border: '2px solid #000', boxShadow: 'inset 1px 1px 0 #fff, inset -1px -1px 0 #808080' }}
-        />
+      {/* the about page's title bar: navy, the file's icon and name, maximise and close on the right */}
+      <div className="wd-chrome wd-wrap flex-none" data-active={active ? '' : undefined} style={{ borderBottom: '2px solid #000' }}>
+        <div className="wd-titlebar" onMouseDown={begin('move')}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/about/icons/tarot-16.png" alt="" width={16} height={16} />
+          <span className="wd-ttl">{fileName.toLowerCase()}</span>
+          <span className="wd-tbtns">
+            <button
+              type="button"
+              className="wd-tbtn"
+              aria-label={r.restore ? `Restore ${fileName}` : `Maximise ${fileName}`}
+              style={{ '--g': r.restore ? GLYPHS.restore : GLYPHS.max, '--gp': '3px 2px', '--gpa': '4px 3px' } as React.CSSProperties}
+              onMouseDown={e => e.stopPropagation()}
+              onClick={zoom}
+            />
+            <button
+              type="button"
+              className="wd-tbtn is-close"
+              aria-label={`Close ${fileName}`}
+              style={{ '--g': GLYPHS.close, '--gp': '4px 3px', '--gpa': '5px 4px' } as React.CSSProperties}
+              onMouseDown={e => e.stopPropagation()}
+              onClick={onClose}
+            />
+          </span>
+        </div>
       </div>
 
       {/*

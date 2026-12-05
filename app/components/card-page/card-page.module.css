@@ -2446,3 +2446,7 @@ details[open] > .fold::after { content: '\2212'; }
 
 /* the distill scene never scrolls up and down: explicitly, not left to a :has() rule that some browsers do not read */
 .sheet .scene:has(.distillScene) { overflow-y: clip; }
+
+/* "what is this transit" opened inline (phones; a wide screen opens it in a window instead) */
+.explainInline { margin-top: 10px; }
+.explainInline p + p { margin-top: 6px; }

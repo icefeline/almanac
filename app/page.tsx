@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import TarotCard from './components/TarotCard';
-import SaveStatus from './components/SaveStatus';
+import Settings from './components/Settings';
+import { reversalsOn } from '@/lib/utils/settings';
 import ScrollVeil from './components/ScrollVeil';
 import AboutMount from './components/AboutMount';
 import YearView from './components/YearView';
@@ -311,7 +312,7 @@ export default function Home() {
         // First draw of the day — pick a truly random card, like pulling from a real deck
         const randomIndex = Math.floor(Math.random() * tarotDeck.length);
         todayCard = tarotDeck[randomIndex];
-        todayReversed = Math.random() < 0.30; // 30% chance reversed
+        todayReversed = reversalsOn() && Math.random() < 0.30; // 30% chance reversed, unless turned off in settings
 
         // Commit to localStorage immediately so it's stable for the rest of the day
         localStorage.setItem(`card-${today}`, todayCard.id);
@@ -819,7 +820,7 @@ export default function Home() {
               year
             </button>
 
-            <SaveStatus />
+            <Settings />
 
             {/* Development Reset Buttons */}
             {process.env.NODE_ENV === 'development' && (

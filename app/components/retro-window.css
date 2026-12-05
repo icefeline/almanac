@@ -1,0 +1,135 @@
+/*
+ * The about page's windows, floated over another page (RetroWindow.tsx). The frame, title bar and buttons are the
+ * about page's own rules (about/about-desktop.css); this file only turns its full-screen desktop into a see-through
+ * layer, and adds the two controls the about page never needed: a settings row and a checkbox.
+ */
+
+.wd-root.wd-layer {
+  z-index: 80;
+  background: transparent;
+  pointer-events: none;
+  overflow: visible;
+  /* no taskbar under a floating window */
+  --bar: 0px;
+}
+.wd-layer .wd-wrap {
+  position: fixed;
+  pointer-events: auto;
+}
+
+/* a window's own body: the dialog padding, and its groups stacked with room between them */
+.wd-layer .wd-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wd-layer .wd-grp {
+  margin: 0;
+}
+.wd-layer p {
+  margin: 0;
+}
+.wd-layer p + p {
+  margin-top: 8px;
+}
+.wd-layer strong {
+  font-weight: 700;
+}
+
+/* a settings row: the words on the left, the box on the right */
+.wd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  cursor: default;
+}
+.wd-row-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.wd-row-hint {
+  color: var(--sh);
+}
+.wd-row[data-disabled] {
+  color: var(--sh);
+  text-shadow: 1px 1px 0 var(--hi);
+}
+
+/* the checkbox: a white well, sunk into the panel, with a black tick */
+.wd-cb {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  background: #fff;
+  box-shadow: var(--sunken);
+  cursor: default;
+}
+.wd-cb:checked {
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath d='M6 0h1v1H6zM5 1h1v1H5zM0 2h1v1H0zM4 2h1v1H4zM0 3h2v1H0zM3 3h2v1H3zM1 4h3v1H1zM2 5h1v1H2z'/%3E%3C/svg%3E")
+    center / 7px 7px no-repeat;
+  image-rendering: pixelated;
+}
+.wd-cb:disabled {
+  background-color: var(--sf);
+}
+.wd-cb:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
+/* a line of status under a group, and a row of buttons inside one */
+.wd-msg {
+  color: #000;
+}
+.wd-btnrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.wd-layer .wd-dlg-btns {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.wd-layer .wd-btn:disabled {
+  color: var(--sh);
+  text-shadow: 1px 1px 0 var(--hi);
+}
+
+/* just the title bar, on a window that is not one of these (the year view's card windows): the about page's
+   colours, face and scale without its desktop around them */
+.wd-chrome.wd-wrap {
+  --sf: #c0c0c0;
+  --hi: #ffffff;
+  --lt: #dfdfdf;
+  --sh: #808080;
+  --fr: #0a0a0a;
+  --navy: #000080;
+  --sky: #1084d0;
+  --raised: inset -1px -1px var(--fr), inset 1px 1px var(--hi), inset -2px -2px var(--sh), inset 2px 2px var(--lt);
+  --pressed: inset -1px -1px var(--hi), inset 1px 1px var(--fr), inset -2px -2px var(--lt), inset 2px 2px var(--sh);
+  position: static;
+  background: var(--sf);
+  padding: 2px;
+  font-family: 'wd-sans', 'MS Sans Serif', Tahoma, sans-serif;
+  font-size: 11px;
+  line-height: 1.25;
+  -webkit-font-smoothing: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wd-chrome > .wd-titlebar {
+  zoom: 1.5;
+  cursor: move;
+}
+.wd-chrome .wd-tbtn {
+  font: inherit;
+}

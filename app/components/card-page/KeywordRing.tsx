@@ -142,6 +142,7 @@ export function KeywordRing({ near, far }: { near: string[]; far: string[] }) {
 
   return (
     <svg
+      data-ink="words"
       ref={svgRef}
       className={styles.ring}
       viewBox="-114 -128 228 256"
