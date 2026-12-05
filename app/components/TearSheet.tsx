@@ -380,11 +380,18 @@ export default function TearSheet({
             .tc-signs { grid-template-columns: calc(var(--s) * 4.1) minmax(0, 1fr) minmax(0, 1fr); }
             .tc-signs > .tc-cap { padding-left: 0.2em; }
           }
+          /* in between, the rows stack full width: the labels start on the sheet's left edge too, so the text sits as far
+             in on the left as the sign boxes and the month strip do on the right */
+          @container (min-width: 600px) and (max-width: 899px) {
+            .tc-label { text-align: left; }
+          }
           @container (min-width: 900px) {
             .tear-col { --s: clamp(12px, min(1.95dvh, 1.15vw), 24px); }
             .tc-top { font-size: calc(var(--s) * 1.2); }
             .tc-wrap { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 2em; }
             .tc-group { width: auto; grid-template-columns: calc(var(--s) * 4.3) max-content; }
+            /* the first group's one short label hugs the sheet's left edge, so the row starts as far in as it ends on the right */
+            .tc-wrap > .tc-group:first-child { grid-template-columns: max-content max-content; }
             .tc-signs { grid-template-columns: calc(var(--s) * 4.3) calc(var(--s) * 9.4) calc(var(--s) * 10.4); }
             .tc-strip { width: auto; }
             .tc-strip i { flex: 0 0 clamp(4px, 0.45vw, 9px); }
