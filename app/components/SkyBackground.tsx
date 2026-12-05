@@ -3,9 +3,10 @@
 import { useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { skyMoment, skyPalette, type SkyMoment, type SkyStop } from '@/lib/utils/sky-time';
-import { drawGarden, gardenFor, islandPose, readDraws, type Plant } from '@/lib/utils/garden';
+import { drawGarden, gardenFor, islandPose, orbPose, readDraws, type Plant } from '@/lib/utils/garden';
 import { paintCreatures } from '@/lib/utils/creatures';
 import { getHere } from '@/lib/utils/here';
+import { applySkyFx, readSkyFx, rgbSplitClouds } from '@/lib/utils/sky-fx';
 
 // Dev only: a pill that pins the sky to an hour and cycles the card-name face. `NODE_ENV` is fixed at build time, so in a
 // production build this is `null` and the component's code is never bundled.
@@ -32,6 +33,10 @@ const TimeSwitch = process.env.NODE_ENV === 'production' ? null : dynamic(() => 
  * leaving one still frame that is refreshed each minute.
  */
 
+// through the gates on the islands, another hour (see PORTAL in garden.ts)
+const PORTAL_NIGHT: [number, number, number][] = [[14, 20, 58], [30, 40, 96]];
+const PORTAL_STAR: [number, number, number] = [255, 246, 214];
+const PORTAL_DAY: [number, number, number][] = [[96, 156, 236], [190, 220, 250]];
 let PIXEL = 2; // css px per canvas pixel; steps up to 3 if the device can't keep pace
 const FPS = 8;
 
@@ -104,7 +109,7 @@ function parseOverride(): Date | null {
   }
 }
 
-export default function SkyBackground() {
+export default function SkyBackground({ bare = false }: { bare?: boolean } = {}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
 
@@ -114,7 +119,9 @@ export default function SkyBackground() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // dev only, for the sky lab: ?still=1 parks everything at home, ?t=120 starts the clock two minutes in
+    const devParams = process.env.NODE_ENV !== 'production' ? new URLSearchParams(window.location.search) : null;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches || devParams?.get('still') === '1';
     let override = parseOverride();
     let forced: SkyMoment | null = null; // TEMP: set by the time switcher
     let where: { latitude: number; longitude: number } | null = null;
@@ -144,11 +151,16 @@ export default function SkyBackground() {
     let w = 0;
     let h = 0;
     let img: ImageData | null = null;
+    // per frame: which pixels are cloud (for the rgb split), and the garden painted over it afterwards
+    let cloudMask = new Uint8Array(0);
+    let over = new Uint8ClampedArray(0);
     let raf = 0;
     let slow = 0;
     let last = 0;
     const seed = Math.random() * 1000;
-    const t0 = performance.now();
+    const t0 = performance.now() - Number(devParams?.get('t') ?? 0) * 1000;
+    // EXPERIMENTAL, dev only: a post-effect over the whole frame, picked by the fx button
+    let fx = readSkyFx();
 
     // the garden is drawn offscreen, then read back as coverage
     const gcanvas = document.createElement('canvas');
@@ -194,14 +206,26 @@ export default function SkyBackground() {
       leafShade = mix3(cs, [78, 140, 112], 0.55);
       bloomLit = mix3(cl, [255, 190, 208], 0.62);
       bloomShade = mix3(cs, [196, 112, 160], 0.55);
-      const BLOOMS: RGB[] = [[255, 190, 208], [214, 190, 255], [255, 232, 150], [255, 178, 130], [238, 112, 118]];
+      // pink · lilac · butter · coral (the orange cosmos) · red · daisy white · cornflower blue
+      const BLOOMS: RGB[] = [[255, 190, 208], [214, 190, 255], [255, 232, 150], [255, 150, 96], [238, 112, 118], [252, 250, 240], [110, 146, 240]];
       const LEAVES: RGB[] = [[168, 214, 172], [196, 208, 130], [150, 200, 200], [246, 238, 214], [168, 132, 98], [96, 150, 96]];
-      bloomLitV = BLOOMS.map((c) => mix3(cl, c, 0.62));
-      bloomShadeV = BLOOMS.map((c) => mix3(cs, [c[0] * 0.78, c[1] * 0.55, c[2] * 0.68], 0.55));
-      leafLitV = LEAVES.map((c) => mix3(cl, c, 0.6));
-      leafShadeV = LEAVES.map((c) => mix3(cs, [c[0] * 0.5, c[1] * 0.7, c[2] * 0.6], 0.55));
-      wing = mix3(cl, [172, 214, 140], 0.62);
-      wingEdge = mix3(cl, [240, 208, 112], 0.7);
+      // the light the garden stands in: white at midday, the horizon's warm colour when the sun is low, dim and blue at
+      // night. Everything in the garden (leaves, flowers, island rock, the creatures) is multiplied by it, so nothing
+      // looks pasted onto the sky at dawn or after dark
+      const alt = m.altitude;
+      const night = 1 - smooth(-10, 1, alt);
+      const golden = smooth(-6, 2, alt) * (1 - smooth(10, 28, alt));
+      const peak = Math.max(1, ...hor);
+      const warm: RGB = [hor[0] * (255 / peak), hor[1] * (255 / peak), hor[2] * (255 / peak)];
+      let light = mix3([255, 255, 255], warm, golden * 0.55);
+      light = mix3(light, [46, 58, 112], night * 0.86);
+      const lit = (c: RGB): RGB => [(c[0] * light[0]) / 255, (c[1] * light[1]) / 255, (c[2] * light[2]) / 255];
+      bloomLitV = BLOOMS.map((c) => lit(mix3(cl, c, 0.62)));
+      bloomShadeV = BLOOMS.map((c) => lit(mix3(cs, [c[0] * 0.78, c[1] * 0.55, c[2] * 0.68], 0.55)));
+      leafLitV = LEAVES.map((c) => lit(mix3(cl, c, 0.6)));
+      leafShadeV = LEAVES.map((c) => lit(mix3(cs, [c[0] * 0.5, c[1] * 0.7, c[2] * 0.6], 0.55)));
+      wing = lit(mix3(cl, [172, 214, 140], 0.62));
+      wingEdge = lit(mix3(cl, [240, 208, 112], 0.7));
       stars = Math.max(0, Math.min(1, (-m.altitude - 3) / 9));
       // flowers open with the sun and close as it goes
       open = smooth(-5, 10, m.altitude);
@@ -211,16 +235,17 @@ export default function SkyBackground() {
       document.documentElement.style.setProperty('--sky-tint-2', palette.horizon);
       const dusk = 1 - smooth(-9, 3, m.altitude);
       document.documentElement.toggleAttribute('data-night', dusk > 0.6);
+      // the islands' rock, lit and in shadow: earthy, like crags hanging in cloud, warm in the light and cool in the shade
       const tints: [RGB, RGB][] = [
-        [[255, 196, 150], [204, 120, 112]], // peach
-        [[210, 186, 255], [128, 102, 184]], // lilac
-        [[186, 238, 200], [84, 156, 134]], // mint
-        [[255, 236, 160], [196, 164, 90]], // butter
-        [[255, 182, 204], [196, 104, 146]], // rose
-        [[164, 224, 240], [74, 146, 184]], // lagoon
+        [[226, 186, 146], [120, 86, 80]], // sandstone
+        [[214, 168, 136], [110, 76, 74]], // clay
+        [[214, 210, 198], [116, 118, 130]], // grey stone: arches, gates, the sundial
+        [[232, 200, 150], [138, 104, 78]], // ochre
+        [[206, 176, 160], [104, 84, 92]], // dusk rock
+        [[200, 186, 160], [96, 92, 84]], // umber
       ];
-      islandLit = tints.map(([lit]) => mix3(lit, cs, dusk * 0.45));
-      islandShade = tints.map(([, shade]) => mix3(shade, [30, 30, 70], dusk * 0.4));
+      islandLit = tints.map(([l]) => lit(mix3(l, cl, 0.15)));
+      islandShade = tints.map(([, shade]) => lit(mix3(shade, cs, 0.2)));
     };
 
     const resize = () => {
@@ -231,6 +256,8 @@ export default function SkyBackground() {
       gcanvas.width = w;
       gcanvas.height = h;
       img = ctx.createImageData(w, h);
+      cloudMask = new Uint8Array(w * h);
+      over = new Uint8ClampedArray(w * h * 4);
     };
 
     const draw = (now: number) => {
@@ -258,6 +285,8 @@ export default function SkyBackground() {
           const gi = Math.min(ramp.length - 2, Math.floor(g));
           const step = g - gi > bayer ? gi + 1 : gi;
           let c = ramp[step];
+          let isCloud = 0;
+          let gc: RGB | null = null;
 
           // clouds: fbm drifting sideways, thicker toward the middle of the screen
           const nx = (x / w) * aspect * 1.5 + drift;
@@ -270,6 +299,7 @@ export default function SkyBackground() {
             const lit = fbm(nx - 0.05, ny - 0.09 + seed * 0.1) * band;
             c = lit + (bayer - 0.5) * 0.08 > dens ? cl : cs;
             if (dens > 0.58 && c === cs && bayer > 0.4) c = cl;
+            isCloud = 1;
           } else if (stars > 0 && hash(x, y + 977) > 0.992 - stars * 0.006) {
             const tw = reduced ? 1 : 0.55 + 0.45 * Math.sin(t * 1.3 + x * 7.1 + y * 3.7);
             if (tw * stars > bayer * 0.9) c = cl;
@@ -284,32 +314,102 @@ export default function SkyBackground() {
               const lr = x < w - 1 && y < h - 1 ? gd[((y + 1) * w + x + 1) * 4 + 3] : 0;
               const litEdge = ul < 110;
               const shadeEdge = !litEdge && lr < 110;
-              if (gd[p + 2] > 100 && gd[p] < 90 && gd[p + 1] < 90) {
-                // island body: plain cloud, lit on top and shading toward its underside
+              if (gd[p] < 6 && gd[p + 1] < 6 && gd[p + 2] < 6) {
+                // a gate onto another hour: the night with its stars by day, a clear day sky by night
+                if (stars < 0.5) {
+                  const f = Math.min(1, Math.max(0, (y % 64) / 64));
+                  gc = f + (bayer - 0.5) * 0.6 > 0.5 ? PORTAL_NIGHT[1] : PORTAL_NIGHT[0];
+                  if (hash(x, y + 311) > 0.965) gc = PORTAL_STAR;
+                } else {
+                  gc = fy + (bayer - 0.5) * 0.5 > 0.45 ? PORTAL_DAY[1] : PORTAL_DAY[0];
+                }
+              } else if (gd[p + 2] >= 120 && gd[p] < 90 && gd[p + 1] < 90) {
+                // island rock (or its water, tint 7: plain cloud), lit to dark by the level in the blue channel
                 const under = Math.min(1, Math.max(0, (255 - gd[p + 2]) / 105));
                 const tint = Math.round(gd[p] / 12);
-                const dark = shadeEdge || bayer < under * 0.95;
-                c = tint >= 6 ? (dark ? cs : cl) : dark ? islandShade[tint] : islandLit[tint];
+                const dark = bayer < under * 0.95 || (shadeEdge && under > 0.3);
+                gc = tint >= 6 ? (dark ? cs : cl) : dark ? islandShade[tint] : islandLit[tint];
               } else {
+                // on a plant the blue channel says how much of it is in shade: the far half of a leaf, a petal behind
+                const shadeAmt = gd[p + 2] / 90;
                 const bloom = gd[p + 1] > gd[p];
-                const shaded = shadeEdge || (!litEdge && bayer > 0.72);
+                const shaded = shadeEdge || bayer < shadeAmt * 0.92 || (!litEdge && bayer > 0.86);
                 if (bloom) {
                   // the level in the green channel is the flower's colour
-                  const v = Math.min(4, Math.max(0, Math.round((255 - gd[p + 1]) / 40)));
-                  c = shaded ? bloomShadeV[v] : bloomLitV[v];
+                  const v = Math.min(6, Math.max(0, Math.round((255 - gd[p + 1]) / 40)));
+                  gc = shaded ? bloomShadeV[v] : bloomLitV[v];
                 } else {
                   const v = Math.min(5, Math.max(0, Math.round((255 - gd[p]) / 50)));
-                  c = shaded ? leafShadeV[v] : leafLitV[v];
+                  gc = shaded ? leafShadeV[v] : leafLitV[v];
                 }
               }
             }
           }
 
+          cloudMask[i >> 2] = isCloud;
+          if (gc) {
+            over[i] = gc[0];
+            over[i + 1] = gc[1];
+            over[i + 2] = gc[2];
+            over[i + 3] = 255;
+          } else over[i + 3] = 0;
           data[i++] = c[0];
           data[i++] = c[1];
           data[i++] = c[2];
           data[i++] = 255;
         }
+      }
+      // ── the surreal: a glass ball holding the clouds upside down
+      const skyAt = (sx: number, sy: number, bayer: number): RGB => {
+        const fy = Math.min(1, Math.max(0, sy / (h - 1)));
+        const gg = Math.min(1, fy / 0.92) * (ramp.length - 1);
+        const gi = Math.min(ramp.length - 2, Math.floor(gg));
+        let c = ramp[gg - gi > bayer ? gi + 1 : gi];
+        const nx = (sx / w) * aspect * 1.5 + drift;
+        const ny = fy * 2.4;
+        const band = 1 - Math.abs(fy - 0.5) * 0.5;
+        const dens = fbm(nx, ny + seed * 0.1) * band;
+        if (dens + (bayer - 0.5) * 0.07 > 0.47) {
+          const lit = fbm(nx - 0.05, ny - 0.09 + seed * 0.1) * band;
+          c = lit + (bayer - 0.5) * 0.08 > dens ? cl : cs;
+        }
+        return c;
+      };
+      const orb = orbPose(w, h, t, reduced);
+      if (orb.x > -orb.r * 3 && orb.x < w + orb.r * 3) {
+        // the ball: the sky behind it seen through the glass, turned upside down and drawn in, a dark rim, a glint
+        const r = orb.r;
+        for (let y = Math.max(0, Math.floor(orb.y - r)); y <= Math.min(h - 1, orb.y + r); y++) {
+          for (let x = Math.max(0, Math.floor(orb.x - r)); x <= Math.min(w - 1, orb.x + r); x++) {
+            const dx = (x - orb.x) / r;
+            const dy = (y - orb.y) / r;
+            const d = dx * dx + dy * dy;
+            if (d > 1) continue;
+            const bayer = BAYER[(y & 7) * 8 + (x & 7)];
+            const z = Math.sqrt(1 - d);
+            const pull = 2.6 * (1.15 - z * 0.3);
+            let c = skyAt(orb.x - dx * r * pull, orb.y - dy * r * pull, bayer);
+            if (d > 0.8 && bayer < (d - 0.8) * 4) c = cs;
+            if (d > 0.93 && bayer > 0.5) c = cl;
+            const gx = dx + 0.42;
+            const gy = dy + 0.45;
+            if (gx * gx + gy * gy < 0.03) c = [255, 255, 250];
+            const q = (y * w + x) * 4;
+            data[q] = c[0];
+            data[q + 1] = c[1];
+            data[q + 2] = c[2];
+            cloudMask[q >> 2] = 0;
+          }
+        }
+      }
+
+      // the clouds' rgb split, then the garden over it, crisp
+      rgbSplitClouds(data, cloudMask, w, h, t);
+      for (let q = 0; q < over.length; q += 4) {
+        if (!over[q + 3]) continue;
+        data[q] = over[q];
+        data[q + 1] = over[q + 1];
+        data[q + 2] = over[q + 2];
       }
       // the small residents, written straight onto the frame
       if (!reduced) {
@@ -332,6 +432,7 @@ export default function SkyBackground() {
           snail,
         );
       }
+      if (fx !== 'none') applySkyFx(fx, data, w, h, t);
       ctx.putImageData(img, 0, 0);
     };
 
@@ -376,7 +477,14 @@ export default function SkyBackground() {
       if (reduced) draw(performance.now());
     };
     // dev only: the time switcher drives this; production never listens
-    if (process.env.NODE_ENV !== 'production') window.addEventListener('sg:sky', onSky);
+    const onFx = () => {
+      fx = readSkyFx();
+      draw(performance.now());
+    };
+    if (process.env.NODE_ENV !== 'production') {
+      window.addEventListener('sg:sky', onSky);
+      window.addEventListener('sg:fx', onFx);
+    }
     window.addEventListener('sg:drew', replant);
     window.addEventListener('storage', replant);
     const minute = window.setInterval(() => {
@@ -394,14 +502,17 @@ export default function SkyBackground() {
       window.clearInterval(minute);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('sg:drew', replant);
-      if (process.env.NODE_ENV !== 'production') window.removeEventListener('sg:sky', onSky);
+      if (process.env.NODE_ENV !== 'production') {
+        window.removeEventListener('sg:sky', onSky);
+        window.removeEventListener('sg:fx', onFx);
+      }
       window.removeEventListener('storage', replant);
     };
   }, []);
 
   return (
     <>
-      {TimeSwitch && <TimeSwitch />}
+      {TimeSwitch && !bare && <TimeSwitch />}
       <canvas
         ref={ref}
         aria-hidden="true"

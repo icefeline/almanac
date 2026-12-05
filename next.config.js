@@ -135,6 +135,14 @@ const nextConfig = {
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
         ],
       },
+      // the dev-only sky lab frames these panels side by side; in production the path is a 404
+      {
+        source: '/sky-lab/panel',
+        headers: [
+          { key: 'Content-Security-Policy', value: cspSelfFramed },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        ],
+      },
     ];
   },
 };
