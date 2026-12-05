@@ -148,6 +148,7 @@ to filter on — see the reset snippet in `.claude/skills/onboarding-preview.md`
 | `insight-[cardId]-[date]` | `GeneratedInsight` | cached insight per card per date |
 | `slow-garden-memory` | `{ readings, memoryNotes }` | last 30 readings + 10 memoryNotes for personalisation. was `slowHourMemory` before the rename; `TarotCard.tsx` still reads the old key as a fallback so existing readers keep their notes |
 | `slow-garden-personalise` | `'false'` when opted out | whether to call Claude at all |
+| `slow-garden-sound` | `'off'` when turned off | the click sounds, the paper tear and the error chord (`lib/utils/sound.ts`, changed from the settings window). Almanac only: the about page's desktop keeps its clicks and its music player plays regardless |
 | `slow-garden-reversals` | `'false'` when turned off | whether a draw can come up reversed; only future draws (`lib/utils/settings.ts`, changed from the settings window) |
 | `slow-garden-reading-days` | `string[]` | every day a reading was generated — unbounded; used only to trigger the one-time thank-you-and-ask screen at day 8 |
 | `slow-garden-use-location`, `slow-garden-here` | — | location consent + resolved place |

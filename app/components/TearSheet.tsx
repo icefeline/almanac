@@ -1,6 +1,9 @@
 'use client';
 
+import { audio } from '@/lib/utils/sound';
+import { soundOn } from '@/lib/utils/settings';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import Splash, { SPLASH_VARIANTS, type SplashVariant } from './splash/Splash';
 import { skyNow } from '@/lib/utils/sky-now';
 
 /**
@@ -59,92 +62,6 @@ function Moon({ phase, size, ink = 'var(--t-ink)' }: { phase: number; size: stri
   );
 }
 
-/** A small seeded generator, so a given day always draws the same star. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * An uneven starburst of long thin needles: eight to eleven spikes of different lengths at uneven angles, their sides
- * curving hard inward so each one runs to a fine point, meeting in a small dark body where the date sits. A scatter of
- * little squares is thrown around it. Each day's date seeds its own, so no two days print the same star.
- */
-function burstFor(seed: number, aspect = 1) {
-  const r = seeded(seed * 977 + 13);
-  const n = 8 + Math.floor(r() * 4);
-  const start = r() * Math.PI * 2;
-  const lens = Array.from({ length: n }, () => 33 + r() * 17);
-  // the spikes are spread unevenly, then rescaled to close the circle exactly
-  const raw: number[] = [];
-  let acc = 0;
-  for (let i = 0; i < n; i++) {
-    raw.push(acc);
-    acc += 0.62 + r() * 0.76;
-  }
-  const ang = raw.map((v) => start + (v / acc) * Math.PI * 2);
-  const at = (a: number, rad: number): [number, number] => [Math.cos(a) * rad, Math.sin(a) * rad];
-  // with room to spare sideways, every spike's reach is stretched that way: the star gets wide, not just big
-  const tips = ang.map((a, i) => {
-    const [x, y] = at(a, lens[i]);
-    return [x * aspect, y] as [number, number];
-  });
-  const valleys = ang.map((a, i) => {
-    const b = i === n - 1 ? ang[0] + Math.PI * 2 : ang[i + 1];
-    const mid = (a + b) / 2 + (r() - 0.5) * 0.1;
-    const [vx, vy] = at(mid, 10 + r() * 4);
-    return { p: [vx * (1 + (aspect - 1) * 0.25), vy] as [number, number] };
-  });
-  const f = (x: number) => x.toFixed(2);
-  let d = `M${f(tips[0][0])},${f(tips[0][1])}`;
-  for (let i = 0; i < n; i++) {
-    const v = valleys[i];
-    const nx = tips[(i + 1) % n];
-    // each side bows hard toward the centre, which is what makes the spikes thin and long
-    d += ` Q${f(((tips[i][0] + v.p[0]) / 2) * 0.4)},${f(((tips[i][1] + v.p[1]) / 2) * 0.4)} ${f(v.p[0])},${f(v.p[1])}`;
-    d += ` Q${f(((v.p[0] + nx[0]) / 2) * 0.4)},${f(((v.p[1] + nx[1]) / 2) * 0.4)} ${f(nx[0])},${f(nx[1])}`;
-  }
-  d += 'Z';
-  // the scatter: small squares at random around the star, a few larger
-  const dots: { x: number; y: number; s: number }[] = [];
-  for (let i = 0; i < 46; i++) {
-    const a = r() * Math.PI * 2;
-    const rad = 10 + Math.sqrt(r()) * 40;
-    const [x, y] = at(a, rad);
-    dots.push({ x: x * aspect, y, s: 0.7 + Math.pow(r(), 2.2) * 1.9 });
-  }
-  return { d, dots };
-}
-
-function Starburst({ day, seed, aspect, fill, ink, ghost = false }: { day: number; seed: number; aspect: number; fill: string; ink: string; ghost?: boolean }) {
-  const star = burstFor(seed, aspect);
-  return (
-    <svg viewBox={`${-50 * aspect} -50 ${100 * aspect} 100`} style={{ display: 'block', width: '100%', height: '100%', overflow: 'visible' }} aria-hidden={ghost ? true : undefined} role={ghost ? undefined : 'img'} aria-label={ghost ? undefined : `the ${day}`}>
-      {star.dots.map((p, i) => (
-        <rect key={i} x={(p.x - p.s / 2).toFixed(2)} y={(p.y - p.s / 2).toFixed(2)} width={p.s.toFixed(2)} height={p.s.toFixed(2)} fill={fill} />
-      ))}
-      <path d={star.d} fill={fill} />
-      <text
-        x="0"
-        y="1"
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontFamily="var(--font-vt323), monospace"
-        fontSize={String(day > 9 ? 17 : 24)}
-        fill={ink}
-      >
-        {day}
-      </text>
-    </svg>
-  );
-}
-
 const GLYPH: Record<string, string> = {
   aries: '♈', taurus: '♉', gemini: '♊', cancer: '♋', leo: '♌', virgo: '♍',
   libra: '♎', scorpio: '♏', sagittarius: '♐', capricorn: '♑', aquarius: '♒', pisces: '♓',
@@ -180,6 +97,13 @@ function SignBlock({ sign, deg, solid }: { sign: string; deg: number; solid: boo
 function StarArea({ day, tomorrow, seed, tomorrowSeed, ink, paper }: { day: number; tomorrow: number; seed: number; tomorrowSeed: number; ink: string; paper: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(1);
+  // dev only: ?splash=splat (or any variant in the splash lab) tries another treatment on the real sheet
+  const [variant, setVariant] = useState<SplashVariant>('spill');
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    const v = new URLSearchParams(location.search).get('splash');
+    if (v && (SPLASH_VARIANTS as string[]).includes(v)) setVariant(v as SplashVariant);
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -194,11 +118,11 @@ function StarArea({ day, tomorrow, seed, tomorrowSeed, ink, paper }: { day: numb
   }, []);
   return (
     <div ref={ref} style={{ position: 'relative', flex: '1 1 0', minHeight: 0, margin: '1.2dvh 0' }}>
-      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, transform: 'translate(-1.2%, 2%)', filter: 'blur(1px)' }}>
-        <Starburst day={tomorrow} seed={tomorrowSeed} aspect={aspect} fill="color-mix(in srgb, var(--accent-c, #2B35D6) 30%, transparent)" ink="color-mix(in srgb, var(--accent-c, #2B35D6) 60%, transparent)" ghost />
+      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, transform: 'translate(-3%, 3%)', opacity: 0.85 }}>
+        <Splash variant={variant} day={tomorrow} seed={tomorrowSeed} aspect={aspect} paper={paper} ghost />
       </div>
       <div style={{ position: 'absolute', inset: 0 }}>
-        <Starburst day={day} seed={seed} aspect={aspect} fill={ink} ink={paper} />
+        <Splash variant={variant} day={day} seed={seed} aspect={aspect} paper={paper} />
       </div>
     </div>
   );
@@ -219,20 +143,8 @@ function drawnDays(now: Date): Set<number> {
 
 
 /* ---- the sound of a leaf coming off a pad: grains of filtered paper noise, made on the spot (Web Audio) ---- */
-let audio: AudioContext | null = null;
 function audioCtx(): AudioContext | null {
-  try {
-    if (localStorage.getItem('slow-garden-sound') === 'off') return null;
-    if (!audio) {
-      const A = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!A) return null;
-      audio = new A();
-    }
-    if (audio.state === 'suspended') void audio.resume();
-    return audio;
-  } catch {
-    return null;
-  }
+  return soundOn() ? audio() : null;
 }
 /** One short crackle of paper fibres. `at` is in seconds from now. */
 function ripGrain(c: AudioContext, at: number, loud: number, bright: number) {
@@ -468,11 +380,18 @@ export default function TearSheet({
             .tc-signs { grid-template-columns: calc(var(--s) * 4.1) minmax(0, 1fr) minmax(0, 1fr); }
             .tc-signs > .tc-cap { padding-left: 0.2em; }
           }
+          /* in between, the rows stack full width: the labels start on the sheet's left edge too, so the text sits as far
+             in on the left as the sign boxes and the month strip do on the right */
+          @container (min-width: 600px) and (max-width: 899px) {
+            .tc-label { text-align: left; }
+          }
           @container (min-width: 900px) {
             .tear-col { --s: clamp(12px, min(1.95dvh, 1.15vw), 24px); }
             .tc-top { font-size: calc(var(--s) * 1.2); }
             .tc-wrap { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 2em; }
             .tc-group { width: auto; grid-template-columns: calc(var(--s) * 4.3) max-content; }
+            /* the first group's one short label hugs the sheet's left edge, so the row starts as far in as it ends on the right */
+            .tc-wrap > .tc-group:first-child { grid-template-columns: max-content max-content; }
             .tc-signs { grid-template-columns: calc(var(--s) * 4.3) calc(var(--s) * 9.4) calc(var(--s) * 10.4); }
             .tc-strip { width: auto; }
             .tc-strip i { flex: 0 0 clamp(4px, 0.45vw, 9px); }

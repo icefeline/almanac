@@ -37,7 +37,12 @@ const TimeSwitch = process.env.NODE_ENV === 'production' ? null : dynamic(() => 
 const PORTAL_NIGHT: [number, number, number][] = [[14, 20, 58], [30, 40, 96]];
 const PORTAL_STAR: [number, number, number] = [255, 246, 214];
 const PORTAL_DAY: [number, number, number][] = [[96, 156, 236], [190, 220, 250]];
-let PIXEL = 2; // css px per canvas pixel; steps up to 3 if the device can't keep pace
+// css px per canvas pixel. A phone is a quarter of a desktop's width, so at the same 2px its garden would be drawn
+// with a quarter of the detail and look chunky; small screens get 1px instead, which on a 3x display is about the
+// same physical dot as 2px on a 2x desktop, and about as many pixels to draw. Steps up once if the device can't keep pace.
+const basePixel = () => (window.innerWidth < 768 ? 1 : 2);
+let PIXEL = 2;
+let coarsened = false;
 const FPS = 8;
 
 // 8×8 Bayer matrix, normalised to 0..1
@@ -249,6 +254,7 @@ export default function SkyBackground({ bare = false }: { bare?: boolean } = {})
     };
 
     const resize = () => {
+      PIXEL = basePixel() + (coarsened ? 1 : 0);
       w = Math.ceil(window.innerWidth / PIXEL);
       h = Math.ceil(window.innerHeight / PIXEL);
       canvas.width = w;
@@ -443,8 +449,8 @@ export default function SkyBackground({ bare = false }: { bare?: boolean } = {})
       const t = performance.now();
       draw(now);
       // too slow to hold the frame rate: coarsen the grid once rather than stutter
-      if (PIXEL < 3 && performance.now() - t > 90 && ++slow > 4) {
-        PIXEL = 3;
+      if (!coarsened && performance.now() - t > 90 && ++slow > 4) {
+        coarsened = true;
         resize();
       }
     };

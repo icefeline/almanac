@@ -12,7 +12,8 @@ import {
   type BackupFile,
   type SaveState,
 } from '@/lib/utils/backup';
-import { aiReadingsOn, locationOn, reversalsOn, setAiReadings, setLocation, setReversals } from '@/lib/utils/settings';
+import { aiReadingsOn, locationOn, reversalsOn, setAiReadings, setLocation, setReversals, setSound, soundOn } from '@/lib/utils/settings';
+import { errorChord } from '@/lib/utils/sound';
 
 /*
  * The settings button with the view buttons, and the window it opens: an old settings panel, a label on the left and
@@ -39,6 +40,7 @@ export default function Settings() {
   const [ai, setAi] = useState(true);
   const [reversed, setReversed] = useState(true);
   const [here, setHere] = useState(false);
+  const [sound, setSoundState] = useState(true);
   const [hereBusy, setHereBusy] = useState(false);
   const [hereRefused, setHereRefused] = useState(false);
 
@@ -92,6 +94,7 @@ export default function Settings() {
     setAi(aiReadingsOn());
     setReversed(reversalsOn());
     setHere(locationOn());
+    setSoundState(soundOn());
     setHereRefused(false);
     setOpen(true);
   }
@@ -102,6 +105,7 @@ export default function Settings() {
     const ok = await setLocation(on);
     setHere(on && ok);
     setHereRefused(on && !ok);
+    if (on && !ok) errorChord();
     setHereBusy(false);
   }
 
@@ -148,8 +152,7 @@ export default function Settings() {
     setTimeout(() => window.location.reload(), 1200);
   }
 
-  const label = state.due ? 'settings · checkpoint, save a copy?' : state.lastBackup ? `settings · backed up ${agoLabel(state.lastBackup)}` : 'settings';
-  const lastCopy = state.lastBackup ? `last copy saved ${agoLabel(state.lastBackup)}` : 'no copy saved yet';
+  const label = state.due ? 'settings: checkpoint, save a copy?' : state.lastBackup ? `settings, backed up ${agoLabel(state.lastBackup)}` : 'settings';
 
   return (
     <>
@@ -172,8 +175,13 @@ export default function Settings() {
       </button>
 
       {open && (
-        <RetroWindow title="almanac settings" icon="monitor" width={290} onClose={() => setOpen(false)}>
-          <div className="wd-dlg">
+        <RetroWindow title="almanac settings" icon="almanac" width={320} active={!hereRefused} onClose={() => setOpen(false)}>
+          <div className="wd-dlg wd-settings">
+            <div className="wd-set-head">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/about/icons/almanac-32.png" alt="" width={32} height={32} />
+              <span>almanac settings</span>
+            </div>
             {view === 'settings' && (
               <>
                 <fieldset className="wd-grp">
@@ -207,15 +215,25 @@ export default function Settings() {
                     disabled={hereBusy}
                     onChange={onLocation}
                   />
-                  {hereRefused && <p className="wd-msg">your browser said no. allow location for this site in its settings, then try again.</p>}
+                </fieldset>
+
+                <fieldset className="wd-grp">
+                  <legend>sound</legend>
+                  <RetroCheck
+                    label="sounds"
+                    hint="clicks, the tear, and alerts"
+                    checked={sound}
+                    onChange={(on) => {
+                      setSoundState(on);
+                      setSound(on);
+                    }}
+                  />
                 </fieldset>
 
                 <fieldset className="wd-grp">
                   <legend>your garden</legend>
                   <p className="wd-msg">
-                    saved in this browser only, nowhere else.
-                    <br />
-                    {lastCopy} · {state.draws} {state.draws === 1 ? 'draw' : 'draws'}
+                    {state.draws} {state.draws === 1 ? 'draw' : 'draws'} saved so far in this browser only
                   </p>
                   <div className="wd-btnrow">
                     <button type="button" className="wd-btn" onClick={onSave} disabled={busy}>
@@ -282,6 +300,37 @@ export default function Settings() {
           </div>
         </RetroWindow>
       )}
+
+      {/* the location could not be had: an error box over the settings window, as the old desktops did it */}
+      {open && hereRefused && (
+        <RetroWindow title="location" width={300} onClose={() => setHereRefused(false)}>
+          <div className="wd-dlg">
+            <div className="wd-dlg-row">
+              <ErrorIcon />
+              <div className="wd-dlg-txt">
+                <p>almanac couldn&apos;t find where you are.</p>
+                <p>your browser said no, or this device has no location. allow location for this site in your browser&apos;s settings, then try again.</p>
+              </div>
+            </div>
+            <div className="wd-dlg-btns">
+              <button type="button" className="wd-btn is-default" onClick={() => setHereRefused(false)}>
+                ok
+              </button>
+            </div>
+          </div>
+        </RetroWindow>
+      )}
     </>
+  );
+}
+
+/** The old red error mark: a red disc with a white cross, drawn on the pixel grid. */
+function ErrorIcon() {
+  return (
+    <svg className="wd-dlg-ico" viewBox="0 0 32 32" width={32} height={32} shapeRendering="crispEdges" aria-hidden="true">
+      <circle cx="16" cy="16" r="14" fill="#000" />
+      <circle cx="15" cy="15" r="13" fill="#ff0000" />
+      <path d="M10 9h3v1h1v1h1v1h2v-1h1v-1h1v-1h3v3h-1v1h-1v1h-1v2h1v1h1v1h1v3h-3v-1h-1v-1h-1v-1h-2v1h-1v1h-1v1h-3v-3h1v-1h1v-1h1v-2h-1v-1h-1v-1h-1z" fill="#fff" />
+    </svg>
   );
 }

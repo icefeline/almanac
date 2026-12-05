@@ -11,6 +11,7 @@ import { clearHere, getHere, hasHere } from './here';
 const AI_KEY = 'slow-garden-personalise';
 const REVERSED_KEY = 'slow-garden-reversals';
 const LOCATION_KEY = 'slow-garden-use-location';
+const SOUND_KEY = 'slow-garden-sound';
 
 const read = (key: string): string | null => {
   try {
@@ -35,6 +36,10 @@ export const setAiReadings = (on: boolean) => write(AI_KEY, on ? 'true' : 'false
 /** Whether a draw can come up reversed. On unless turned off; only future draws are affected. */
 export const reversalsOn = () => read(REVERSED_KEY) !== 'false';
 export const setReversals = (on: boolean) => write(REVERSED_KEY, on ? 'true' : 'false');
+
+/** The click sounds and the error chord (lib/utils/sound.ts). On unless turned off; the key predates this window. */
+export const soundOn = () => read(SOUND_KEY) !== 'off';
+export const setSound = (on: boolean) => write(SOUND_KEY, on ? 'on' : 'off');
 
 /** Whether the reader's own sky (sunrise, sunset) is used. */
 export const locationOn = () => read(LOCATION_KEY) === 'true' || hasHere();

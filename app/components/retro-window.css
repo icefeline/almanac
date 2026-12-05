@@ -104,6 +104,73 @@
   text-shadow: 1px 1px 0 var(--hi);
 }
 
+/* the settings window, after the old workstation settings panels: a big icon and a bold title at the top, bold
+   labels set right against their boxes, raised boxes with a heavy tick, and chunky buttons. Still the about page's
+   grey, bevels and face, only with more weight */
+.wd-settings {
+  gap: 10px;
+}
+.wd-set-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sh);
+  box-shadow: 0 1px 0 var(--hi);
+  font-weight: 700;
+  font-size: 13px;
+}
+.wd-set-head img {
+  width: 32px;
+  height: 32px;
+}
+.wd-settings .wd-grp legend {
+  font-weight: 700;
+}
+.wd-settings .wd-row {
+  padding: 4px 0;
+}
+.wd-settings .wd-row-txt {
+  flex: 1;
+  align-items: flex-end;
+  text-align: right;
+}
+.wd-settings .wd-row-lbl {
+  font-weight: 700;
+}
+.wd-settings .wd-row-lbl::after {
+  content: ':';
+}
+.wd-settings .wd-row-hint {
+  color: #404040;
+}
+.wd-settings .wd-row[data-disabled] .wd-row-lbl {
+  color: var(--sh);
+}
+/* the box: raised like a button when off, pressed in with a thick tick when on */
+.wd-settings .wd-cb {
+  width: 17px;
+  height: 17px;
+  background-color: var(--sf);
+  box-shadow: var(--raised);
+}
+.wd-settings .wd-cb:checked {
+  box-shadow: var(--pressed);
+  background: var(--lt)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='10' viewBox='0 0 11 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23000080' d='M9 0h2v2H9zM8 1h2v2H8zM7 2h2v2H7zM6 3h2v2H6zM0 4h2v2H0zM5 4h2v2H5zM1 5h2v2H1zM4 5h2v2H4zM2 6h2v2H2zM3 6h2v2H3zM3 7h1v1H3z'/%3E%3C/svg%3E")
+    center / 11px 10px no-repeat;
+}
+.wd-settings .wd-cb:active {
+  box-shadow: var(--pressed);
+}
+.wd-settings .wd-btn {
+  height: 25px;
+  font-weight: 700;
+}
+.wd-settings .wd-msg {
+  color: #000;
+}
+
 /* just the title bar, on a window that is not one of these (the year view's card windows): the about page's
    colours, face and scale without its desktop around them */
 .wd-chrome.wd-wrap {
