@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist, Doto, Schoolbell } from 'next/font/google';
 import './dreams.css';
+import Spell from '../components/Spell';
 
 /*
  * This route runs its own three faces (Geist, Doto, Schoolbell) rather than
@@ -34,6 +35,7 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'milky',
   },
+  other: { spell: 'nothing you dreamt makes you strange' },
 };
 
 export const viewport: Viewport = {
@@ -44,6 +46,7 @@ export default function DreamsLayout({ children }: { children: React.ReactNode }
   return (
     <div className={`dreams-page ${geist.variable} ${doto.variable} ${schoolbell.variable}`}>
       {children}
+      <Spell name="milky" />
     </div>
   );
 }

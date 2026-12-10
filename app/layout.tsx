@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/next";
 import AboutMount from "./components/AboutMount";
 import ClickSounds from "./components/ClickSounds";
 import "./globals.css";
+import Spell from "./components/Spell";
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -126,6 +127,7 @@ export const metadata: Metadata = {
   },
   other: {
     "mobile-web-app-capable": "yes",
+    spell: "may today be kinder to you than you expect",
   },
 };
 
@@ -187,6 +189,7 @@ export default function RootLayout({
         <AboutMount />
         <ClickSounds />
         <Analytics />
+        <Spell />
       </body>
     </html>
   );
