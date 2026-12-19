@@ -24,7 +24,6 @@ import { tarotDeck } from '../lib/data/tarot-deck.ts';
 import { cardArchetypes } from '../lib/data/card-archetypes.ts';
 import { cardScents } from '../lib/data/card-scents.ts';
 import { cardTraceSubjects } from '../lib/data/card-trace-subjects.ts';
-import { CARD_HOUSE_INSIGHTS } from '../lib/data/card-house-insights.ts';
 
 const VAULT = '/Users/katana/slow-garden';
 const OUT = join(VAULT, 'cards');
@@ -51,11 +50,6 @@ function roman(n: number): string {
   return out;
 }
 
-/** The house insights are keyed by a loose slug of the card name, not by card id. */
-function houseKey(name: string): string {
-  return name.toLowerCase().replace(/^the /, '').replace(/\s+/g, '-');
-}
-
 const slug = (name: string) => name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 
 const list = (items: string[] | undefined) =>
@@ -68,7 +62,6 @@ function page(card: (typeof tarotDeck)[number]): string {
   const arch = cardArchetypes[card.id];
   const scent = cardScents[card.id];
   const trace = cardTraceSubjects[card.id];
-  const houses = CARD_HOUSE_INSIGHTS[houseKey(card.name)];
 
   const numeral =
     typeof card.number === 'number' && !isCourt(card.id)
@@ -172,17 +165,6 @@ function page(card: (typeof tarotDeck)[number]): string {
     );
   }
 
-  if (houses) {
-    const nums = Object.keys(houses).map(Number).sort((a, b) => a - b);
-    parts.push(
-      '## By house',
-      '',
-      `Authored for ${nums.length} of the twelve houses. The rest fall back to the generic reading.`,
-      ''
-    );
-    for (const n of nums) parts.push(`**House ${n}** — ${houses[n]}`, '');
-    parts.push('House meanings are in [[reading message calc]].', '');
-  }
 
   parts.push('---', '', `Part of the [[cards|deck]]. Meanings drafted in [[card meanings]], descriptions in [[card descriptions]].`, '');
 
@@ -244,11 +226,10 @@ const missing = {
   archetype: tarotDeck.filter((c) => !cardArchetypes[c.id]).length,
   scent: tarotDeck.filter((c) => !cardScents[c.id]).length,
   trace: tarotDeck.filter((c) => !cardTraceSubjects[c.id]).length,
-  houses: tarotDeck.filter((c) => !CARD_HOUSE_INSIGHTS[houseKey(c.name)]).length,
 };
 
 console.log(`wrote ${tarotDeck.length} card pages + index to ${OUT}`);
 console.log(
   `coverage — archetypes missing on ${missing.archetype}, scents ${missing.scent}, ` +
-    `trace subjects ${missing.trace}, house insights ${missing.houses}`
+    `trace subjects ${missing.trace}`
 );

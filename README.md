@@ -110,7 +110,6 @@ Everything authored about the deck lives in `lib/data/`, split by what reads it:
 | `card-archetypes.ts` | themes, tone, and phrasing the insight writer draws on |
 | `card-scents.ts` | a three-tier scent accord per card |
 | `card-trace-subjects.ts` | the one element of each artwork the trace card picks out |
-| `card-house-insights.ts` | per-house readings, authored for ten cards so far |
 
 These files are the source of truth. `npm run wiki` gathers them into one readable page per card in the private vault at `icefeline/slow-garden-vault` — read the deck there, edit it here.
 
