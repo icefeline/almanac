@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>passkey test</title>
+<style>
+  body{margin:0;padding:24px;background:#172211;color:#F7F4E6;font:16px/1.5 ui-monospace,Menlo,monospace}
+  main{max-width:420px;margin:0 auto}
+  h1{font-size:20px}
+  button,textarea{font:inherit;width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border-radius:6px}
+  button{background:#C9F24E;color:#172211;border:0}
+  textarea{background:#F7F4E6;color:#172211;border:0;min-height:80px}
+  pre{white-space:pre-wrap;word-break:break-word;border-top:1px dotted #F7F4E6;padding-top:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>passkey test</h1>
+  <p>nothing here touches your garden, and nothing is sent anywhere.</p>
+  <p><b>1.</b> make a passkey</p>
+  <button id="make">make a passkey</button>
+  <p><b>2.</b> write something and lock it</p>
+  <textarea id="note" placeholder="a secret for later"></textarea>
+  <button id="lock">lock it</button>
+  <p><b>3.</b> reload the page, then unlock</p>
+  <button id="unlock">unlock it</button>
+  <p><b>4.</b> copy the link, open it on another device, and press unlock there</p>
+  <button id="link">copy link</button>
+  <button id="report">copy report</button>
+  <pre id="log" aria-live="polite"></pre>
+</main>
+<script src="/passkey-test/test.js"></script>
+</body>
+</html>
