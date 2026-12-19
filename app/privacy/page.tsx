@@ -160,10 +160,13 @@ const sections: LegalSection[] = [
             visits.
           </li>
           <li>
-            None of that is sent to us or to any other service. root has no account, no cookies and no analytics, and
-            it loads its fonts from its own site.
+            None of that is sent to us or to any other service. root has no account and no cookies, and it loads its
+            fonts from its own site.
           </li>
-          <li>Vercel hosts it, so it handles the requests your browser makes to load the page, as described above.</li>
+          <li>
+            Vercel hosts it, so it handles the requests your browser makes to load the page, and counts visits the same
+            cookieless way as described above.
+          </li>
           <li>
             root doesn&apos;t have a backup copy feature, so clearing your browser data deletes your stickers
             permanently.
@@ -194,6 +197,10 @@ const sections: LegalSection[] = [
             sphinx loads its fonts from Google Fonts, so Google handles that request. Vercel hosts it, so it handles the
             requests your browser makes to load the page.
           </li>
+          <li>
+            Vercel also counts visits, cookieless and with no personal data. Only the page address is counted, and
+            everything after the ? or # is cut off first, so your name and your letter never reach the counts.
+          </li>
         </UL>
       </>
     ),
@@ -217,7 +224,7 @@ const sections: LegalSection[] = [
           </li>
           <li>
             It loads fonts from Google Fonts and its 3D library from unpkg, so those services handle those requests. Vercel
-            hosts it.
+            hosts it and counts visits, cookieless and with no personal data.
           </li>
           <li>anima doesn&apos;t have a backup copy feature, so clearing your browser data deletes your pet and town permanently.</li>
         </UL>
@@ -325,7 +332,7 @@ export default function Privacy() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated="November 2026"
+      updated="December 2026"
       intro="How slow garden handles your data, including milky, root, sphinx and anima. In short: nearly everything stays in your browser, and this page lists the few things that don't."
       sections={sections}
       seeAlso={{ href: '/terms', label: 'Terms of Service' }}
