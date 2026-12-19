@@ -23,7 +23,9 @@
     });
     const first = got.getClientExtensionResults().prf?.results?.first;
     if (!first) throw new Error('this passkey signed in, but gave no locking secret (no PRF here)');
-    return first;
+    const id = b64(got.rawId).slice(0, 6);
+    say('passkey used: ' + id);
+    return { first, id };
   }
 
   async function make() {
@@ -45,10 +47,11 @@
   async function lock() {
     const text = $('note').value.trim();
     if (!text) return say('write something first');
-    const key = await toKey(await secretFromPasskey());
+    const { first, id } = await secretFromPasskey();
+    const key = await toKey(first);
     const iv = rand(12);
     const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(text));
-    localStorage.setItem(KEY, b64(iv) + '.' + b64(data));
+    localStorage.setItem(KEY, b64(iv) + '.' + b64(data) + '.' + id);
     $('note').value = '';
     say('locked. only scrambled text is stored: ' + b64(data).slice(0, 24) + '…');
   }
@@ -56,9 +59,12 @@
   async function unlock() {
     const locked = location.hash.slice(1) || localStorage.getItem(KEY);
     if (!locked) return say('nothing locked yet on this device');
-    const [iv, data] = locked.split('.');
-    const key = await toKey(await secretFromPasskey());
-    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, key, unb64(data));
+    const [iv, data, lockedBy] = locked.split('.');
+    const { first, id } = await secretFromPasskey();
+    if (lockedBy && lockedBy !== id) return say('different passkey: the note was locked with ' + lockedBy);
+    let clear;
+    try { clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await toKey(first), unb64(data)); }
+    catch { return say(lockedBy ? 'SAME passkey, but a different key on this device' : 'old link: lock the note again and copy a new one'); }
     $('note').value = new TextDecoder().decode(clear);
     say('unlocked ✓' + (location.hash ? ' (from the link)' : ''));
   }
